@@ -63,7 +63,7 @@ func main() {
 		fmt.Printf("%s\n\n%s: dieses Fenster schließen oder Strg+C drücken.\n", text, knopf)
 	} else if !*still {
 		go func() {
-			if zeige(h.lauf, dialoge(runtime.GOOS, text, knopf)) == nil {
+			if zeige(h.lauf, dialoge(text, knopf)) == nil {
 				h.beende()
 			}
 		}()
@@ -95,8 +95,6 @@ func oeffne(adresse string) {
 	switch runtime.GOOS {
 	case "windows":
 		exec.Command("rundll32", "url.dll,FileProtocolHandler", adresse).Start()
-	case "darwin":
-		exec.Command("open", adresse).Start()
 	default:
 		exec.Command("xdg-open", adresse).Start()
 	}

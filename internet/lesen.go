@@ -12,30 +12,6 @@ import (
 
 // Auswerten der Systemangaben, getrennt vom Aufruf, damit es sich überall testen lässt.
 
-var scutilZeile = regexp.MustCompile(`(?m)^\s*(\w+) : (.*?)\s*$`)
-
-func ausScutil(t, host string, pac func(string) string) *url.URL {
-	m := map[string]string{}
-	for _, z := range scutilZeile.FindAllStringSubmatch(t, -1) {
-		m[z[1]] = z[2]
-	}
-	if i := strings.Index(t, "ExceptionsList"); i >= 0 {
-		b, _, _ := strings.Cut(t[i:], "}")
-		for _, z := range regexp.MustCompile(`(?m)^\s*\d+ : (.*?)\s*$`).FindAllStringSubmatch(b, -1) {
-			if ausnahme(z[1], host) {
-				return nil
-			}
-		}
-	}
-	if m["HTTPSEnable"] == "1" && m["HTTPSProxy"] != "" {
-		return proxyVon(m["HTTPSProxy"], m["HTTPSPort"])
-	}
-	if m["ProxyAutoConfigEnable"] == "1" {
-		return ausPac(pac(m["ProxyAutoConfigURLString"]))
-	}
-	return nil
-}
-
 var gnomeZeile = regexp.MustCompile(`(?m)^(org\.gnome\.system\.proxy\S*) (\S+) (.*?)\s*$`)
 
 func ausGnome(t, host string, pac func(string) string) *url.URL {

@@ -6,7 +6,9 @@
 
 Das Fenster „Blattwerk-Treffpunkt“ zeigt, dass das Programm läuft. Schließt man es, sind alle getrennt. Konten und Stände bleiben in der Datenbank und sind beim nächsten Start wieder da.
 
-Das Programm ist nicht signiert. Windows: „Weitere Informationen“ → „Trotzdem ausführen“. Mac: Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.
+Das Programm gibt es für Windows und Linux. Mitmachen geht mit jedem Browser, auch auf Mac, Tablet und Handy.
+
+Das Programm ist nicht signiert. Windows: „Weitere Informationen“ → „Trotzdem ausführen“.
 
 ## Netz
 
@@ -24,7 +26,6 @@ Für `git clone` sucht das Programm den Weg selbst: Einstellung des Systems, `HT
 | System | Ort |
 |---|---|
 | Windows | `%AppData%\blattwerk-treffpunkt\treffpunkt.db` |
-| Mac | `~/Library/Application Support/blattwerk-treffpunkt/treffpunkt.db` |
 | Linux | `~/.config/blattwerk-treffpunkt/treffpunkt.db` |
 
 Zum Sichern oder Umziehen die Datei bei geschlossenem Programm kopieren.

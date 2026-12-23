@@ -77,21 +77,11 @@ func TestSystemangaben(t *testing.T) {
 		}
 		return u.String()
 	}
-	mac := "<dictionary> {\n  ExceptionsList : <array> {\n    0 : *.local\n    1 : schule.de\n  }\n  HTTPSEnable : 1\n  HTTPSPort : 3128\n  HTTPSProxy : proxy.schule.de\n}\n"
-	if a := name(ausScutil(mac, "github.com", kein)); a != "http://proxy.schule.de:3128" {
-		t.Error(a)
-	}
-	if a := name(ausScutil(mac, "git.schule.de", kein)); a != "" {
-		t.Error(a)
-	}
 	pac := func(a string) string {
 		if a != "http://wpad/p.pac" {
 			t.Error(a)
 		}
 		return "function FindProxyForURL(u,h){\n// PROXY alt:1\nif(isPlainHostName(h)) return 'DIRECT'; return 'PROXY 10.0.0.1:8080; DIRECT'; }"
-	}
-	if a := name(ausScutil("  ProxyAutoConfigEnable : 1\n  ProxyAutoConfigURLString : http://wpad/p.pac\n", "github.com", pac)); a != "http://10.0.0.1:8080" {
-		t.Error(a)
 	}
 	gn := "org.gnome.system.proxy autoconfig-url 'http://wpad/p.pac'\norg.gnome.system.proxy ignore-hosts ['localhost', '*.schule.de']\norg.gnome.system.proxy mode 'MODUS'\norg.gnome.system.proxy.https host 'px'\norg.gnome.system.proxy.https port 3128\n"
 	for modus, soll := range map[string]string{"none": "", "manual": "http://px:3128", "auto": "http://10.0.0.1:8080"} {

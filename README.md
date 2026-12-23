@@ -34,11 +34,11 @@ Eine unabhängige Prüfung der Verschlüsselung gab es nicht.
 
 ```sh
 go test ./...
-sh bauen.sh        # Programme für Windows, Mac und Linux nach dist/
+sh bauen.sh        # Programme für Windows und Linux nach dist/
 docker build -t blattwerk-treffpunkt .
 ```
 
-Jeder Push auf `main` testet auf Windows, Mac und Linux, legt die Programme als Release ab (von dort lädt die Website sie) und veröffentlicht den Container.
+Jeder Push auf `main` testet auf Windows und Linux, legt die Programme als Release ab (von dort lädt die Website sie) und veröffentlicht den Container.
 
 ## Lizenz
 

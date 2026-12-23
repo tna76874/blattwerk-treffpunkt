@@ -11,7 +11,7 @@ import (
 )
 
 // Das Fenster zeigt, dass der Treffpunkt läuft. Fenster zu heißt Treffpunkt zu.
-// Windows öffnet beim Doppelklick von selbst ein Konsolenfenster, der Mac sein Terminal. Unter Linux gibt es ohne
+// Windows öffnet beim Doppelklick von selbst ein Konsolenfenster. Unter Linux gibt es ohne
 // Terminal gar nichts zu sehen, deshalb zeigt das Programm dort ein kleines Dialogfenster oder öffnet ein Terminal.
 
 const titel, knopf = "Blattwerk-Treffpunkt", "Treffpunkt beenden"
@@ -29,10 +29,7 @@ func inKonsole() bool {
 }
 
 // dialoge nennt die Programme, mit denen sich ein Fenster zeigen lässt, das erste vorhandene zählt.
-func dialoge(system, text, k string) [][]string {
-	if system == "darwin" {
-		return [][]string{{"osascript", "-e", "on run a", "-e", "display dialog (item 1 of a) with title (item 2 of a) buttons {item 3 of a} default button 1", "-e", "end run", text, titel, k}}
-	}
+func dialoge(text, k string) [][]string {
 	ok := text + "\n\nEin Klick auf „OK“ heißt: " + k + "."
 	return [][]string{
 		{"zenity", "--info", "--no-markup", "--width=440", "--title=" + titel, "--text=" + text, "--ok-label=" + k},
@@ -80,7 +77,7 @@ func hatDialog() bool {
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" && runtime.GOOS == "linux" {
 		return false
 	}
-	for _, d := range dialoge(runtime.GOOS, "", "") {
+	for _, d := range dialoge("", "") {
 		if _, err := exec.LookPath(d[0]); err == nil {
 			return true
 		}
@@ -91,7 +88,7 @@ func hatDialog() bool {
 // melde sagt etwas, auch wenn kein Konsolenfenster offen ist, und wartet auf das Schließen.
 func melde(t string) {
 	fmt.Println("\n" + t)
-	if inKonsole() || zeige(context.Background(), dialoge(runtime.GOOS, t, "Schließen")) != nil {
+	if inKonsole() || zeige(context.Background(), dialoge(t, "Schließen")) != nil {
 		fmt.Println("\nWeiter mit Enter.")
 		fmt.Scanln()
 	}
