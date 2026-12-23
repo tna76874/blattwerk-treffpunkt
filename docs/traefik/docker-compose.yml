@@ -1,0 +1,91 @@
+# Blattwerk-Treffpunkt hinter Traefik mit externem OIDC-Provider.
+#
+#   cp .env.beispiel .env      # ausfüllen
+#   docker compose up -d
+#
+# Benötigte Variablen (in .env): TREFF_HOST, TREFF_SCHLUESSEL, TREFF_LEITUNG, OIDC_ISSUER, OIDC_CLIENT_ID
+# Optional: OIDC_CLIENT_SECRET, TREFF_WEBSEITEN, TREFF_INTERNET, TREFF_IMAGE,
+#           TRAEFIK_NETWORK, TRAEFIK_ENTRYPOINT_HTTP(S), TRAEFIK_CERTRESOLVER
+
+name: treffpunkt
+
+services:
+  treffpunkt:
+    image: ${TREFF_IMAGE:-ghcr.io/tna76874/blattwerk-treffpunkt:latest}
+    restart: unless-stopped
+    environment:
+      # TLS terminiert Traefik, der Treffpunkt spricht intern einfaches HTTP.
+      TREFF_LAUSCHE: ":8080"
+      TREFF_DOMAIN: ${TREFF_HOST:?TREFF_HOST fehlt}
+      # Webseiten, auf denen Blattwerk läuft und die diesen Server benutzen dürfen (mehrere mit Komma).
+      TREFF_WEBSEITEN: ${TREFF_WEBSEITEN:-https://s.hilberg.eu}
+      # Wer Räume öffnen darf: name@schule.de, @schule.de oder * (alle, die der Anmeldedienst kennt).
+      TREFF_LEITUNG: ${TREFF_LEITUNG:?TREFF_LEITUNG fehlt}
+      # Schlüssel der Datenbank. Geht er verloren, sind alle Räume und Konten verloren.
+      TREFF_SCHLUESSEL: ${TREFF_SCHLUESSEL:?TREFF_SCHLUESSEL fehlt}
+      TREFF_OIDC_AUSSTELLER: ${OIDC_ISSUER:?OIDC_ISSUER fehlt}
+      TREFF_OIDC_ID: ${OIDC_CLIENT_ID:?OIDC_CLIENT_ID fehlt}
+      # Leer lassen, wenn der Client beim Provider als „public“ (nur PKCE) angelegt ist.
+      TREFF_OIDC_GEHEIM: ${OIDC_CLIENT_SECRET:-}
+      # „ja“: Räume dürfen git-Projekte über diesen Server laden. Die Leitung muss es je Raum einschalten.
+      TREFF_INTERNET: ${TREFF_INTERNET:-nein}
+    volumes:
+      - daten:/daten
+    networks:
+      - treffpunkt_local_network
+      - traefik_network
+    # Härtung: statisches Binary, Schreibzugriff nur auf /daten, keine Rechte nötig.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik_default_network}"
+
+      # HTTPS-Router
+      - "traefik.http.routers.treffpunkt.rule=Host(`${TREFF_HOST:?TREFF_HOST fehlt}`)"
+      - "traefik.http.routers.treffpunkt.entrypoints=${TRAEFIK_ENTRYPOINT_HTTPS:-web-secure}"
+      - "traefik.http.routers.treffpunkt.tls=true"
+      - "traefik.http.routers.treffpunkt.tls.certresolver=${TRAEFIK_CERTRESOLVER:-default}"
+      - "traefik.http.routers.treffpunkt.service=treffpunktService"
+      - "traefik.http.routers.treffpunkt.middlewares=treffpunkt-hsts,treffpunkt-limit"
+
+      # HTTP -> HTTPS
+      - "traefik.http.routers.treffpunkt-http.rule=Host(`${TREFF_HOST:?TREFF_HOST fehlt}`)"
+      - "traefik.http.routers.treffpunkt-http.entrypoints=${TRAEFIK_ENTRYPOINT_HTTP:-web}"
+      - "traefik.http.routers.treffpunkt-http.service=treffpunktService"
+      - "traefik.http.routers.treffpunkt-http.middlewares=treffpunkt-redirect"
+      - "traefik.http.middlewares.treffpunkt-redirect.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.treffpunkt-redirect.redirectscheme.permanent=true"
+
+      # Sicherheits-Header. CORS setzt der Treffpunkt selbst, nicht in Traefik überschreiben.
+      - "traefik.http.middlewares.treffpunkt-hsts.headers.stsSeconds=31536000"
+
+      # Rate-Limit pro Client-IP. Großzügig, weil sich eine ganze Klasse hinter einer Schuladresse zugleich einwählt.
+      # Bewusst nicht verwendet: inflightreq (jede offene WebSocket-Verbindung zählt dauerhaft mit)
+      # und compress (die Inhalte sind verschlüsselt und lassen sich nicht verkleinern).
+      - "traefik.http.middlewares.treffpunkt-limit.ratelimit.average=50"
+      - "traefik.http.middlewares.treffpunkt-limit.ratelimit.burst=300"
+
+      # Backend
+      - "traefik.http.services.treffpunktService.loadbalancer.server.port=8080"
+      - "traefik.http.services.treffpunktService.loadbalancer.server.scheme=http"
+      - "traefik.http.services.treffpunktService.loadbalancer.passhostheader=true"
+      - "traefik.http.services.treffpunktService.loadbalancer.healthcheck.path=/gesund"
+      - "traefik.http.services.treffpunktService.loadbalancer.healthcheck.interval=15s"
+      - "traefik.http.services.treffpunktService.loadbalancer.healthcheck.timeout=3s"
+
+volumes:
+  daten:
+
+networks:
+  treffpunkt_local_network:
+  traefik_network:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik_default_network}
