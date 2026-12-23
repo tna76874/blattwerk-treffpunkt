@@ -18,7 +18,7 @@ import (
 
 // Version steht auf der Website und im Fenster. Protokoll zählt hoch, wenn Website und Programm nicht mehr zusammenpassen.
 const (
-	Version   = "1.0"
+	Version   = "1.1"
 	Protokoll = 1
 )
 

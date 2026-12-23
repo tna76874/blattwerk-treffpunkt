@@ -3,7 +3,9 @@ package kern
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +30,8 @@ type auftrag struct {
 	Runde     Runde    `json:"runde"`
 	Code      string   `json:"code"`
 	Ab        int64    `json:"ab"`
+	Pub       string   `json:"pub"`
+	Buendel   string   `json:"buendel"`
 }
 
 type nutzer struct {
@@ -43,6 +47,7 @@ type nutzer struct {
 	Zuletzt  int64  `json:"zuletzt"`
 	Bytes    int64  `json:"bytes"`
 	Aus      bool   `json:"aus"`
+	Leitung  bool   `json:"leitung"`
 }
 
 // RaumSicht ist alles, was die Leitung über einen Raum erfährt. Inhalte sind nicht dabei, die kennt der Treffpunkt nicht.
@@ -60,7 +65,7 @@ type RaumSicht struct {
 func (t *Treff) sicht(r *raum) RaumSicht {
 	s := RaumSicht{Raum: r.Raum, Stand: r.stand, Pause: r.pause, Nutzer: []nutzer{}, Zettel: []Zettel{}, Runden: []*Runde{}, Zeit: t.ms(), KannInternet: t.Internet != nil}
 	for _, k := range r.konten {
-		n := nutzer{Name: k.Name, Echt: k.Echt, Geprueft: k.Geprueft, Wie: k.Wie, Zuletzt: k.Zuletzt, Bytes: k.Bytes, Abfrage: r.abfrage[k.Name], Aus: r.aus[k.Name]}
+		n := nutzer{Name: k.Name, Echt: k.Echt, Geprueft: k.Geprueft, Wie: k.Wie, Zuletzt: k.Zuletzt, Bytes: k.Bytes, Abfrage: r.abfrage[k.Name], Aus: r.aus[k.Name], Leitung: k.Leitung}
 		if g := r.gast(k.Name); g != nil {
 			n.Da, n.Seit, n.Wo, n.Woher = true, g.seit, g.wo, g.k.Woher()
 		}
@@ -140,6 +145,9 @@ func (t *Treff) Verwalte(besitzer, was string, d json.RawMessage) (any, error) {
 	if r == nil || r.Besitzer != besitzer {
 		return nil, Nein("Diesen Raum gibt es nicht")
 	}
+	if was == "dabei" {
+		return t.dabei(r, a)
+	}
 	if err := t.tu(r, was, a); err != nil {
 		return nil, err
 	}
@@ -176,6 +184,41 @@ func (t *Treff) neuerRaum(besitzer, name string) (any, error) {
 	return t.sicht(r), r.sichere(t)
 }
 
+// dabei macht die Leitung zum Mitglied ihres Raums, damit man mit ihr schreiben kann. Ohne pub kommt nur das hinterlegte
+// Schlüsselbündel zurück, mit pub ein Schein, mit dem der Browser wie nach dem Neuladen der Seite hereinkommt.
+func (t *Treff) dabei(r *raum, a auftrag) (any, error) {
+	var k *Konto
+	for _, x := range r.konten {
+		if x.Leitung {
+			k = x
+		}
+	}
+	if a.Pub == "" {
+		if k == nil {
+			return map[string]string{"buendel": ""}, nil
+		}
+		return map[string]string{"buendel": k.Buendel}, nil
+	}
+	if !r.Offen {
+		return nil, Nein("Der Raum ist geschlossen")
+	}
+	if len(a.Pub) > 200 || len(a.Buendel) < 40 || len(a.Buendel) > 4000 {
+		return nil, Nein("Unbrauchbare Schlüssel")
+	}
+	if k == nil {
+		name := vergeben[0]
+		for i := 2; r.konten[name] != nil; i++ { // aus der Zeit, als der Name noch frei war
+			name = fmt.Sprintf("%s-%d", vergeben[0], i)
+		}
+		k = &Konto{Name: name, Leitung: true, Seit: t.ms(), Geprueft: t.ms(), Wie: "leitung"}
+		r.konten[name] = k
+	}
+	k.Pub, k.Buendel = a.Pub, a.Buendel
+	schein := hex.EncodeToString(zufall(24))
+	t.wieder[hash(schein)] = ticket{r.Id, k.Name, t.Jetzt().Add(time.Minute)}
+	return map[string]string{"schein": schein, "name": k.Name}, r.sichereKonto(t, k)
+}
+
 func (r *raum) leere(grund string) {
 	for _, g := range slices.Clone(r.da) {
 		g.trenne(grund)
@@ -184,13 +227,15 @@ func (r *raum) leere(grund string) {
 
 func (t *Treff) tu(r *raum, was string, a auftrag) error {
 	nutzer := func() (*Konto, error) {
-		if k := r.konten[a.Name]; k != nil {
+		if k := r.konten[a.Name]; k != nil && k.Leitung {
+			return nil, Nein("Das ist dein eigenes Konto")
+		} else if k != nil {
 			return k, nil
 		}
 		return nil, Nein("Dieses Konto gibt es nicht")
 	}
 	frage := func(k *Konto) {
-		if g := r.gast(k.Name); g != nil {
+		if g := r.gast(k.Name); g != nil && !k.Leitung {
 			r.abfrage[k.Name] = wuerfle("0123456789", 4)
 			k.Geprueft, k.Wie = 0, ""
 			r.sichereKonto(t, k)
@@ -259,8 +304,14 @@ func (t *Treff) tu(r *raum, was string, a auftrag) error {
 		}
 		r.verteile()
 	case "nutzer.weg":
+		if _, err := nutzer(); err != nil {
+			return err
+		}
 		return t.kontoWeg(r, a.Name)
 	case "nutzer.trenne":
+		if _, err := nutzer(); err != nil {
+			return err
+		}
 		if g := r.gast(a.Name); g != nil {
 			for h, w := range t.wieder {
 				if w.raum == r.Id && w.name == a.Name {

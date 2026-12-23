@@ -436,6 +436,7 @@ type willkommen struct {
 	Post    []*Nachricht `json:"post"`
 	Runden  []*Runde     `json:"runden"`
 	Zeit    int64        `json:"zeit"`
+	Leitung bool         `json:"leitung"`
 }
 
 func (s *sitzung) herein(k *Konto) willkommen {
@@ -454,7 +455,7 @@ func (s *sitzung) herein(k *Konto) willkommen {
 		}
 	}
 	t.wieder[hash(s.wieder)] = ticket{r.Id, k.Name, t.Jetzt().Add(sitzungZeit)}
-	w := willkommen{Name: k.Name, Buendel: k.Buendel, Wieder: s.wieder, Echt: k.Echt, Zeit: t.ms(), Post: []*Nachricht{}, Runden: []*Runde{}}
+	w := willkommen{Name: k.Name, Buendel: k.Buendel, Wieder: s.wieder, Echt: k.Echt, Leitung: k.Leitung, Zeit: t.ms(), Post: []*Nachricht{}, Runden: []*Runde{}}
 	for _, n := range r.post {
 		if x := n.fuer(k.Name); x != nil {
 			w.Post = append(w.Post, x)
@@ -629,6 +630,9 @@ func (s *sitzung) imRaum(f frage) (any, error) {
 		s.konto.Nachweis, s.konto.Buendel = neu[:], b.Buendel
 		return nil, r.sichereKonto(t, s.konto)
 	case "loeschen": // das eigene Konto
+		if s.konto.Leitung {
+			return nil, Nein("Dieses Konto gehört zum Raum")
+		}
 		return nil, t.kontoWeg(r, s.konto.Name)
 	case "code":
 		x, err := lies[string](f)
@@ -741,7 +745,7 @@ func (s *sitzung) sende(n *Nachricht) error {
 	if !slices.Contains(alleDienste, n.Dienst) || n.Dienst == "duell" {
 		return Nein("Diesen Dienst gibt es nicht")
 	}
-	if r.pause {
+	if r.pause && !s.konto.Leitung {
 		return Nein("Die Leitung hat eine Pause eingelegt")
 	}
 	if !r.Regeln.Dienste[n.Dienst] {

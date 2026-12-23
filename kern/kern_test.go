@@ -544,3 +544,60 @@ func TestInternet(t *testing.T) {
 		t.Error(x)
 	}
 }
+
+// Die Leitung ist Mitglied ihres Raums: Schon eine einzige Person kann mit ihr schreiben.
+func TestLeitungDabei(t *testing.T) {
+	f := aufbau(t)
+	a := f.drin("ada")
+	ruf := func(d map[string]any) (map[string]string, error) {
+		d["raum"] = f.r.Id
+		b, _ := json.Marshal(d)
+		x, err := f.x.Verwalte("", "dabei", b)
+		m, _ := x.(map[string]string)
+		return m, err
+	}
+	if m, err := ruf(map[string]any{}); err != nil || m["buendel"] != "" {
+		t.Fatal(m, err)
+	}
+	buendel := strings.Repeat("b", 60)
+	m, err := ruf(map[string]any{"pub": "pub-l", "buendel": buendel})
+	if err != nil || m["name"] != "lehrkraft" {
+		t.Fatal(m, err)
+	}
+	l := neuerBrowser(t, f.x, true)
+	var w willkommen
+	l.gut("weiter", m["schein"], &w)
+	if !w.Leitung || w.Name != "lehrkraft" {
+		t.Error("nicht als Leitung", w)
+	}
+	neuerBrowser(t, f.x, true).schlecht("weiter", m["schein"], "neu an") // ein Schein gilt einmal
+	a.wartet("raum", `"leitung":true`)
+	a.gut("sende", Nachricht{An: "lehrkraft", Dienst: "chat", Geheim: map[string]string{"lehrkraft": "L"}}, nil)
+	l.wartet("post", `"lehrkraft":"L"`)
+	f.tu("pause", map[string]any{"an": true})
+	l.gut("sende", Nachricht{An: "ada", Dienst: "chat", Geheim: map[string]string{"ada": "A"}}, nil)
+	a.wartet("post", `"ada":"A"`)
+	l.schlecht("loeschen", nil, "gehört zum Raum")
+	for _, was := range []string{"nutzer.weg", "nutzer.trenne", "pruefe"} {
+		if f.versuch(was, map[string]any{"name": "lehrkraft"}) == nil {
+			t.Error(was, "geht mit der Leitung")
+		}
+	}
+	f.tu("pruefe.alle", nil)
+	if m, _ := ruf(map[string]any{}); m["buendel"] != buendel {
+		t.Error("Bündel fehlt")
+	}
+	// Niemand gibt sich als Leitung aus, und mit Passwort kommt man nicht an ihr Konto.
+	b := neuerBrowser(t, f.x, true)
+	b.gut("einlass", map[string]string{"link": f.r.Link}, nil)
+	b.schlecht("anlegen", bund("leitung", "p"), "reserviert")
+	b.schlecht("anmelden", bund("lehrkraft", "p"), "stimmt nicht")
+	b.schlecht("retten", bund("lehrkraft", "p"), "stimmt nicht")
+	if _, err := f.x.Verwalte("fremd", "dabei", []byte(`{"raum":"`+f.r.Id+`"}`)); err == nil {
+		t.Error("fremde Leitung kommt herein")
+	}
+	f.tu("raum.offen", map[string]any{"an": false})
+	if _, err := ruf(map[string]any{"pub": "p", "buendel": buendel}); err == nil {
+		t.Error("geschlossener Raum")
+	}
+}

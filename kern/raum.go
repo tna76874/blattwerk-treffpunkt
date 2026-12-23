@@ -63,6 +63,7 @@ type Konto struct {
 	Geprueft  int64  `json:"geprueft"`
 	Wie       string `json:"wie"` // zettel oder abfrage
 	Bytes     int64  `json:"bytes"`
+	Leitung   bool   `json:"leitung,omitempty"` // Konto der Leitung: Sie kommt über die Verwaltung herein, nicht mit Passwort
 	fehler    int
 	sperreBis time.Time
 }
@@ -219,7 +220,13 @@ var nutzername = regexp.MustCompile(`^[a-zäöüß][a-zäöüß0-9-]{0,14}$`)
 // Leitstelle heißt der Host in der Netzsimulation.
 const Leitstelle = "treffpunkt"
 
+// vergeben: Niemand soll sich als Leitung ausgeben. Der erste Name ist ihr eigener.
+var vergeben = []string{"lehrkraft", "lehrer", "lehrerin", "leitung"}
+
 func pruefeNutzer(n string) error {
+	if slices.Contains(vergeben, n) {
+		return Nein("Dieser Name ist für die Leitung reserviert")
+	}
 	if !nutzername.MatchString(n) || n == Leitstelle || n == "alle" {
 		return Nein("Der Name braucht 1 bis 15 kleine Buchstaben, Ziffern oder Striche und vorn einen Buchstaben")
 	}
@@ -305,6 +312,7 @@ type mitglied struct {
 	Adresse string `json:"adresse"`
 	Aus     bool   `json:"aus,omitempty"`
 	Pub     string `json:"pub,omitempty"`
+	Leitung bool   `json:"leitung,omitempty"`
 }
 
 type raumstand struct {
@@ -324,7 +332,7 @@ func (r *raum) raumstand() raumstand {
 	for i, n := range l {
 		m := mitglied{Name: n, Adresse: fmt.Sprintf("10.20.%d.%d", i/250, i%250+1), Aus: r.aus[n]}
 		if i > 0 {
-			m.Pub = r.konten[n].Pub
+			m.Pub, m.Leitung = r.konten[n].Pub, r.konten[n].Leitung
 		}
 		s.Mitglieder = append(s.Mitglieder, m)
 	}
@@ -332,7 +340,7 @@ func (r *raum) raumstand() raumstand {
 		s.Kanten = append(s.Kanten, [2]string{l[k[0]], l[k[1]]})
 	}
 	for _, k := range r.konten {
-		s.Alle = append(s.Alle, mitglied{Name: k.Name, Pub: k.Pub})
+		s.Alle = append(s.Alle, mitglied{Name: k.Name, Pub: k.Pub, Leitung: k.Leitung})
 	}
 	slices.SortFunc(s.Alle, func(a, b mitglied) int { return strings.Compare(a.Name, b.Name) })
 	return s
