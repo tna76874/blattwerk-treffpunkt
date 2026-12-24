@@ -28,8 +28,6 @@ import (
 	"github.com/pion/logging"
 	"github.com/pion/stun/v3"
 	"github.com/pion/webrtc/v4"
-
-	"github.com/tna76874/blattwerk-treffpunkt/kern"
 )
 
 const (
@@ -41,12 +39,12 @@ const (
 )
 
 // Mit diesem allgemein bekannten Zertifikat beginnt die Einwahl mit PIN, solange der Browser den echten Fingerabdruck noch
-// nicht kennt. Darüber geht nur der PIN-Beweis (kern/pin.go), sonst nichts.
+// nicht kennt. Darüber geht nur der PIN-Beweis (gruppen/tuer.go), sonst nichts.
 //
 //go:embed oeffentlich.pem
 var oeffentlich []byte
 
-// NeuerAusweis erzeugt Schlüssel und Zertifikat des Hosts. Er bleibt in der verschlüsselten Datenbank, damit Einladungen gültig bleiben.
+// NeuerAusweis erzeugt Schlüssel und Zertifikat des Hosts. Er bleibt auf diesem Rechner, damit Einladungen gültig bleiben.
 func NeuerAusweis() ([]byte, error) {
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -82,6 +80,9 @@ func liesAusweis(b []byte) (*webrtc.Certificate, string, error) {
 	return &c, base64.RawURLEncoding.EncodeToString(f[:]), nil
 }
 
+// Finger ist der Fingerabdruck eines Ausweises. Er ist der Name des Servers.
+func Finger(ausweis []byte) (string, error) { _, f, err := liesAusweis(ausweis); return f, err }
+
 // Host lauscht auf einem UDP-Port.
 type Host struct {
 	Finger string // Fingerabdruck für Einladungen
@@ -91,7 +92,7 @@ type Host struct {
 	allen  *webrtc.Certificate
 	mu     sync.Mutex
 	da     map[string]string // ICE-Name → Rechner
-	bedien func(kern.Kanal)
+	bedien func(*Kanal)
 	zu     bool
 	offen  map[*webrtc.PeerConnection]bool
 }
@@ -126,7 +127,7 @@ func sauber(s string) bool { // kommt in die Verbindungsbeschreibung
 }
 
 // Starte öffnet den Port (adresse zum Beispiel „:8766“) und gibt jeden Browser an bediene weiter.
-func Starte(adresse string, ausweis []byte, bediene func(kern.Kanal)) (*Host, error) {
+func Starte(adresse string, ausweis []byte, bediene func(*Kanal)) (*Host, error) {
 	h := &Host{da: map[string]string{}, bedien: bediene, offen: map[*webrtc.PeerConnection]bool{}}
 	var err error
 	if h.eigen, h.Finger, err = liesAusweis(ausweis); err != nil {
@@ -208,7 +209,7 @@ func (h *Host) verbinde(server, client, rechner string) (*webrtc.PeerConnection,
 		p.Close()
 		return nil, err
 	}
-	k := &kanal{p: p, d: d, da: make(chan []byte, 4), zu: make(chan struct{}), platz: make(chan struct{}, 1), rechner: rechner, echt: echt}
+	k := &Kanal{p: p, d: d, da: make(chan []byte, 4), zu: make(chan struct{}), platz: make(chan struct{}, 1), echt: echt}
 	var einmal sync.Once
 	weg := func() {
 		einmal.Do(func() {
@@ -259,20 +260,19 @@ func (h *Host) verbinde(server, client, rechner string) (*webrtc.PeerConnection,
 	return p, nil
 }
 
-// kanal setzt lange Nachrichten aus Stücken zusammen: erstes Byte 1 heißt „letztes Stück“, 0 „es kommt noch mehr“.
-type kanal struct {
-	p       *webrtc.PeerConnection
-	d       *webrtc.DataChannel
-	da      chan []byte
-	zu      chan struct{}
-	platz   chan struct{}
-	halb    []byte
-	rechner string
-	echt    bool
-	weg     func()
+// Kanal ist die Verbindung zu einem Browser. Er setzt lange Nachrichten aus Stücken zusammen: erstes Byte 1 heißt „letztes Stück“, 0 „es kommt noch mehr“.
+type Kanal struct {
+	p     *webrtc.PeerConnection
+	d     *webrtc.DataChannel
+	da    chan []byte
+	zu    chan struct{}
+	platz chan struct{}
+	halb  []byte
+	echt  bool
+	weg   func()
 }
 
-func (k *kanal) nimm(b []byte) {
+func (k *Kanal) nimm(b []byte) {
 	if len(b) == 0 || len(k.halb)+len(b) > maxGroesse {
 		k.weg()
 		return
@@ -287,7 +287,7 @@ func (k *kanal) nimm(b []byte) {
 	}
 }
 
-func (k *kanal) Lies() ([]byte, error) {
+func (k *Kanal) Lies() ([]byte, error) {
 	select {
 	case b := <-k.da:
 		return b, nil
@@ -296,7 +296,7 @@ func (k *kanal) Lies() ([]byte, error) {
 	}
 }
 
-func (k *kanal) Schreib(b []byte) error {
+func (k *Kanal) Schreib(b []byte) error {
 	for {
 		n := min(len(b), stueck)
 		s := make([]byte, n+1)
@@ -322,6 +322,5 @@ func (k *kanal) Schreib(b []byte) error {
 	}
 }
 
-func (k *kanal) Schliesse() error { k.weg(); return nil }
-func (k *kanal) Woher() string    { return k.rechner }
-func (k *kanal) Echt() bool       { return k.echt }
+func (k *Kanal) Schliesse() error { k.weg(); return nil }
+func (k *Kanal) Echt() bool       { return k.echt }

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,11 +12,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tna76874/blattwerk-treffpunkt/gruppen"
 )
 
 const seite = "https://s.hilberg.eu"
 
-func ruf(h *host, methode, pfad, von, art, inhalt string) (int, string) {
+func ruf(h *lokal, methode, pfad, von, art, inhalt string) (int, string) {
 	q := httptest.NewRequest(methode, pfad, strings.NewReader(inhalt))
 	if von != "" {
 		q.Header.Set("Origin", von)
@@ -25,8 +29,8 @@ func ruf(h *host, methode, pfad, von, art, inhalt string) (int, string) {
 	return r.Code, r.Body.String()
 }
 
-func frisch(t *testing.T) *host {
-	h := neuerHost(strings.Split(webseiten, ","), t.TempDir(), "0")
+func frisch(t *testing.T) *lokal {
+	h := neuLokal(strings.Split(webseiten, ","), t.TempDir(), "0")
 	t.Cleanup(h.schliesse)
 	return h
 }
@@ -34,16 +38,16 @@ func frisch(t *testing.T) *host {
 func TestWebseiten(t *testing.T) {
 	h := frisch(t)
 	for von, soll := range map[string]int{seite: 204, "http://localhost:5173": 204, "http://localhost:8080": 403, "http://localhost:5173.boese.example": 403, "null": 403, "": 403} {
-		if c, _ := ruf(h, "OPTIONS", "/v/raeume", von, "", ""); c != soll {
+		if c, _ := ruf(h, "OPTIONS", "/gruppen/liste", von, "", ""); c != soll {
 			t.Error(von, c)
 		}
 	}
-	for _, p := range []string{"/", "/oeffne", "/v/raeume", "/ende", "/git/github.com/a/info/refs"} {
+	for _, p := range []string{"/", "/starte", "/gruppen/liste", "/ende", "/git/github.com/a/info/refs"} {
 		if c, _ := ruf(h, "POST", p, "https://boese.example", "application/json", "{}"); c != 403 {
 			t.Error("fremde Seite", p, c)
 		}
 	}
-	for _, p := range []string{"/oeffne", "/ende", "/loesche"} { // ohne JSON gäbe es keine Vorabfrage
+	for _, p := range []string{"/starte", "/ende", "/gruppen/auf"} { // ohne JSON gäbe es keine Vorabfrage
 		if c, _ := ruf(h, "POST", p, seite, "text/plain", "{}"); c != 405 {
 			t.Error(p, c)
 		}
@@ -56,35 +60,41 @@ func TestWebseiten(t *testing.T) {
 	}
 }
 
-func TestTreffpunkt(t *testing.T) {
+func TestServerImSchulnetz(t *testing.T) {
 	h := frisch(t)
-	tu := func(pfad, d string, code int) (z zustand) {
+	tu := func(pfad string, d any, code int) string {
 		t.Helper()
-		c, b := ruf(h, "POST", pfad, seite, "application/json", d)
+		x, _ := json.Marshal(d)
+		c, b := ruf(h, "POST", pfad, seite, "application/json", string(x))
 		if c != code {
-			t.Fatal(pfad, d, c, b)
+			t.Fatal(pfad, c, b)
 		}
-		json.Unmarshal([]byte(b), &z)
-		return
+		return b
 	}
-	tu("/v/raeume", "{}", 409)
-	tu("/oeffne", `{"passwort":"kurz"}`, 400)
-	z := tu("/oeffne", `{"passwort":"lang genug 1"}`, 200)
-	if !z.Treff || len(z.Finger) != 43 {
+	starte := func() (z zustand) { json.Unmarshal([]byte(tu("/starte", nil, 200)), &z); return }
+	tu("/gruppen/liste", map[string]any{}, 409)
+	h.starteWieder()
+	if h.gruppen != nil {
+		t.Fatal("Ohne Gruppen bleibt der Anschluss ins Schulnetz zu")
+	}
+	z := starte()
+	if len(z.Server) != 43 {
 		t.Fatal(z)
 	}
-	tu("/v/raum.neu", `{"name":"7b"}`, 200)
-	tu("/schliesse", "{}", 200)
-	tu("/oeffne", `{"passwort":"falsches Wort"}`, 400)
-	if n := tu("/oeffne", `{"passwort":"lang genug 1"}`, 200); n.Finger != z.Finger {
-		t.Error("Einladungen gelten nach dem Neustart nicht mehr")
+	p, k, _ := ed25519.GenerateKey(rand.Reader)
+	auf := map[string]any{"pub": []byte(p), "zeichen": ed25519.Sign(k, gruppen.Satz([]byte("blattwerk server v1 auf"), []byte(z.Server)))}
+	tu("/gruppen/auf", auf, 200)
+	tu("/schliesse", nil, 200)
+	h.starteWieder()
+	if h.gruppen == nil || starte().Server != z.Server {
+		t.Fatal("Einladungen gelten nach dem Neustart nicht mehr")
 	}
-	if _, b := ruf(h, "POST", "/v/raeume", seite, "application/json", "{}"); !strings.Contains(b, `"7b"`) {
-		t.Error("Raum weg", b)
+	if b := tu("/gruppen/liste", map[string]any{}, 200); !strings.Contains(b, gruppen.Kennung(p)) {
+		t.Error("Gruppe weg", b)
 	}
-	tu("/loesche", "{}", 400)
-	if z := tu("/loesche", `{"sicher":true}`, 200); z.Datenbank || z.Treff {
-		t.Error(z)
+	tu("/gruppen/weg", map[string]string{"gruppe": gruppen.Kennung(p)}, 200)
+	if h.gruppen.Stand(gruppen.Kennung(p)) != "weg" {
+		t.Error("nicht gelöscht")
 	}
 }
 

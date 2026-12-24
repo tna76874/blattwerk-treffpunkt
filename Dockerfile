@@ -3,7 +3,7 @@ WORKDIR /quelle
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /treffpunkt ./programm/server && mkdir /daten
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /treffpunkt ./programm && mkdir /daten
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=bau /treffpunkt /treffpunkt

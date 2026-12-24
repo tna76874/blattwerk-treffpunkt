@@ -3,9 +3,9 @@
 #   cp .env.beispiel .env      # ausfüllen
 #   docker compose up -d
 #
-# Benötigte Variablen (in .env): TREFF_HOST, TREFF_SCHLUESSEL, TREFF_LEITUNG, OIDC_ISSUER, OIDC_CLIENT_ID
-# Optional: OIDC_CLIENT_SECRET, TREFF_WEBSEITEN, TREFF_INTERNET, TREFF_IMAGE,
-#           TRAEFIK_NETWORK, TRAEFIK_ENTRYPOINT_HTTP(S), TRAEFIK_CERTRESOLVER
+# Benötigte Variablen (in .env): TREFF_HOST, TREFF_LEITUNG, OIDC_ISSUER, OIDC_CLIENT_ID
+# Optional: OIDC_CLIENT_SECRET, TREFF_WEBSEITEN, TREFF_IMAGE,
+#           TREFF_AUFSICHT, TRAEFIK_NETWORK, TRAEFIK_ENTRYPOINT_HTTP(S), TRAEFIK_CERTRESOLVER
 
 name: treffpunkt
 
@@ -19,16 +19,14 @@ services:
       TREFF_DOMAIN: ${TREFF_HOST:?TREFF_HOST fehlt}
       # Webseiten, auf denen Blattwerk läuft und die diesen Server benutzen dürfen (mehrere mit Komma).
       TREFF_WEBSEITEN: ${TREFF_WEBSEITEN:-https://s.hilberg.eu}
-      # Wer Räume öffnen darf: name@schule.de, @schule.de oder * (alle, die der Anmeldedienst kennt).
+      # Wer Gruppen öffnen darf: name@schule.de, @schule.de oder * (alle, die der Anmeldedienst kennt).
       TREFF_LEITUNG: ${TREFF_LEITUNG:?TREFF_LEITUNG fehlt}
-      # Schlüssel der Datenbank. Geht er verloren, sind alle Räume und Konten verloren.
-      TREFF_SCHLUESSEL: ${TREFF_SCHLUESSEL:?TREFF_SCHLUESSEL fehlt}
       TREFF_OIDC_AUSSTELLER: ${OIDC_ISSUER:?OIDC_ISSUER fehlt}
       TREFF_OIDC_ID: ${OIDC_CLIENT_ID:?OIDC_CLIENT_ID fehlt}
       # Leer lassen, wenn der Client beim Provider als „public“ (nur PKCE) angelegt ist.
       TREFF_OIDC_GEHEIM: ${OIDC_CLIENT_SECRET:-}
-      # „ja“: Räume dürfen git-Projekte über diesen Server laden. Die Leitung muss es je Raum einschalten.
-      TREFF_INTERNET: ${TREFF_INTERNET:-nein}
+      # Wer im Notfall jede Gruppe löschen darf (einzelne Adressen).
+      TREFF_AUFSICHT: ${TREFF_AUFSICHT:-}
     volumes:
       - daten:/daten
     networks:

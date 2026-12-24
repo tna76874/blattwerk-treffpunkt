@@ -1,0 +1,81 @@
+# Technik: eine Gruppe als verteilte Datenbank
+
+Niemand muss dem Server vertrauen, auch nicht dem auf dem Rechner der Lehrkraft. Er prüft Unterschriften und reicht verschlüsselte Pakete
+weiter. Jedes Mitglied hält den ganzen Stand der Gruppe verschlüsselt in seinem Browser (IndexedDB). Treffen sich zwei, tauschen sie aus, was
+dem anderen fehlt. Schreiben mehrere dasselbe, gilt überall das Neuere. So kommt am Ende jedes Gerät zum selben Stand.
+
+## Hineinkommen
+
+**Mit dem eigenen Link oder QR-Code.** Die Lehrkraft lädt ihre Klassenliste, ihr Browser erzeugt je Person eine Einladung. Sie gilt, solange der
+Server läuft, auch wenn die Lehrkraft nicht da ist. Sie enthält zwei unabhängige Schlüssel: einen für den Server und einen für die Inhalte.
+Beide stehen hinter dem `#`, das ein Browser nie an einen Server schickt. Wer den Link hat, ist diese Person. Die Lehrkraft kann ihn sperren
+und einen neuen ausgeben, der Arbeitsstand bleibt erhalten.
+
+**Mit Adresse und PIN.** Das geht nur, solange die Lehrkraft Blattwerk offen hat, denn ihr Browser prüft die PIN und stellt der Person dann
+eine eigene Einladung aus. Beide Browser beweisen einander die PIN, ohne sie zu verraten (PAKE über ristretto255). Der Server kennt nur die
+vorderen Ziffern, die Nummer der Tür. Nach 20 falschen Versuchen schließt sie.
+
+Einen Code, mit dem beliebige Leute beitreten, gibt es nicht.
+
+## Was der Server weiß
+
+| gespeichert (`gruppen.json`) | nur im Arbeitsspeicher | nie |
+|---|---|---|
+| Kennung und öffentlicher Schlüssel der Gruppe, Hash der Lehrkraft, Zeitpunkt des Öffnens, Kennungen gesperrter Links | wer gerade verbunden ist (zufällige Kennung, IP-Adresse), Größe und Zeitpunkt der Pakete, Name der angemeldeten Lehrkraft | Namen der Gruppe und der Klasse, Inhalte, Einladungen, PINs, private Schlüssel |
+
+Eine Mitgliederliste braucht er nicht: Jede Einladung trägt einen Pass, den der Schlüssel der Gruppe unterschrieben hat.
+
+## Mehrere Server
+
+Eine Gruppe darf sich an mehreren Servern treffen, zum Beispiel im Unterricht am Rechner der Lehrkraft und zu Hause an einem im Internet. Die
+Lehrkraft trägt sie unter **Server** ein, alle Mitglieder erfahren es über die Gruppe selbst. Der Stand ist überall derselbe, weil er bei den
+Mitgliedern liegt. Fällt einer aus, geht es über den anderen weiter.
+
+## Löschen
+
+Eine Gruppe löschen kann, wer sie geöffnet hat, wer den Leitungsschlüssel hat, und im Notfall die Aufsicht (`TREFF_AUFSICHT`). Der Server
+sagt es allen Verbundenen sofort und allen anderen, sobald sie die Seite wieder öffnen. Die Browser löschen dann alles, was sie von der Gruppe
+aufbewahren. Dafür merkt er sich von einer gelöschten Gruppe nur noch die Kennung. Kennt ein Server eine Gruppe gar nicht, etwa nach dem
+Verlust seiner Datei, löscht niemand etwas.
+
+Erzwingen lässt sich das nicht: Ein Browser, der nie wieder online geht oder dessen Programm verändert wurde, behält seinen Geheimtext.
+
+## Verschlüsselung
+
+- Schlüssel der Gruppe: 32 zufällige Bytes im Browser der Lehrkraft, daraus mit HKDF-SHA-256 alle weiteren. Unterschriften Ed25519, Schlüsseltausch X25519, Inhalte AES-256-GCM.
+- Jeder Eintrag ist von seinem Absender unterschrieben. Fälschungen und Anweisungen, die nur der Leitung zustehen, verwirft jeder Browser selbst.
+- Einträge an einzelne Personen tragen statt der Empfänger eine Marke, die nur Absender und Empfänger erkennen.
+- Zwischen zwei Browsern kommt eine zweite Schicht mit flüchtigen Schlüsseln dazu. Der Server sieht nicht einmal, wessen Einträge gerade wandern.
+- Wird ein Link gesperrt, gilt für alles Neue ein neuer Gruppenschlüssel.
+- Der Name des Servers steht in jeder Unterschrift, im Internet die Domain, im Schulnetz der Fingerabdruck seines Zertifikats. Bei einem anderen Server gilt sie nicht.
+
+## Grenzen
+
+- **Die Lehrkraft gibt alle Schlüssel aus und könnte damit alles lesen**, auch Nachrichten zwischen anderen und Arbeitsstände. Die Oberfläche zeigt ihr das nicht, technisch verhindern lässt es sich nicht.
+- Neues kommt nur an, wenn zwei Mitglieder gleichzeitig online sind. Der Server hebt nichts auf.
+- Mitglieder sehen von fremden Einträgen Absender, Zeit und Größe.
+- Ein gesperrtes Mitglied behält, was es schon hat.
+- Wer den Einladungslink einer Person mitliest, liest auch ihre alten Nachrichten. Links nicht über offene Kanäle verschicken.
+- Wer mit PIN kommt, gibt seinen Namen selbst ein. „Prüfen“ klärt, wer dort sitzt.
+- Ein bösartiger Server kann Verbindungen verweigern oder eine Gruppe als gelöscht melden. Lesen oder fälschen kann er nichts.
+- Die Website liefert das Programm für den Browser aus. Wer sie verändert, kann Schlüssel abfangen.
+- Sind alle Browser einer Gruppe geleert, sind ihre Daten weg. Je Mitglied ist Platz für etwa 10 MB.
+
+Eine unabhängige Prüfung gab es nicht.
+
+## Protokoll
+
+JSON über WebSocket (`/ws`) oder einen WebRTC-Datenkanal, sonst kein Unterschied. Unterschriften über Teile mit 4 Byte Länge davor, erster Teil
+`blattwerk server v1 <Zweck>`.
+
+| vom Server | vom Browser |
+|---|---|
+| `frage` (Zufallszahl) | `hallo`: Gruppe, Kennung, Schlüssel, Pass der Leitung, Unterschrift unter die Zufallszahl |
+| `da`, `kommt`, `geht`: wer verbunden ist | `an`: Paket an eine Verbindung |
+| `von`: Paket von einer Verbindung | `sperre`, `loesche`, `tuer`: nur mit Unterschrift der Gruppe |
+| `tuer`: Nummer der Tür, `klopf`: jemand mit PIN | `klopf`: ohne Ausweis, höchstens sechs kurze Pakete an eine offene Tür |
+| `stand`: `da`, `weg` oder `unbekannt` | `stand`: ohne Ausweis, gibt es die Gruppe noch? |
+| `geloescht`, `nein`, `fehler` | |
+
+Verwaltet wird über HTTP: `/gruppen/auf`, `/gruppen/weg`, `/gruppen/liste`, im Internet mit OIDC, auf dem eigenen Rechner nur von dort. Quelltext:
+`gruppen/`, Gegenstück in Blattwerk: `src/treff/gruppe/`.

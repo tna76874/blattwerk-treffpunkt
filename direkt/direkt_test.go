@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
-
-	"github.com/tna76874/blattwerk-treffpunkt/kern"
 )
 
 // waehle verbindet sich so wie der Browser in blattwerk/src/treff/leitung.ts: Die Antwort des Hosts ist selbst gebaut.
@@ -55,8 +53,8 @@ func TestVerbindung(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	da := make(chan kern.Kanal, 4)
-	h, err := Starte("127.0.0.1:0", a, func(k kern.Kanal) { da <- k })
+	da := make(chan *Kanal, 4)
+	h, err := Starte("127.0.0.1:0", a, func(k *Kanal) { da <- k })
 	if err != nil {
 		t.Fatal(err)
 	}

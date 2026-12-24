@@ -1,10 +1,10 @@
 #!/bin/sh
-# Baut das Programm für den eigenen Rechner für alle Systeme nach dist/. Linux als ZIP, damit die Datei ausführbar bleibt.
+# Baut den Server als Programm zum Herunterladen für alle Systeme nach dist/. Linux als ZIP, damit die Datei ausführbar bleibt.
 # Eigene Website: WEBSEITEN="https://meine.seite" sh bauen.sh
 set -eu
 cd "$(dirname "$0")"; Z=dist; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; mkdir -p "$Z"
 export CGO_ENABLED=0
-for s in windows/amd64 linux/amd64 linux/arm64; do GOOS=${s%/*} GOARCH=${s#*/} go build -trimpath -ldflags "-s -w ${WEBSEITEN:+-X main.webseiten=$WEBSEITEN}" -o "$T/${s%/*}-${s#*/}" ./programm/host; done
+for s in windows/amd64 linux/amd64 linux/arm64; do GOOS=${s%/*} GOARCH=${s#*/} go build -trimpath -ldflags "-s -w ${WEBSEITEN:+-X main.webseiten=$WEBSEITEN}" -o "$T/${s%/*}-${s#*/}" ./programm; done
 cp "$T/windows-amd64" "$Z/blattwerk-treffpunkt.exe"
 python3 - "$T" "$Z" <<'P'
 import sys, zipfile
