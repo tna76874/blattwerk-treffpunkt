@@ -3,6 +3,13 @@
 Dasselbe Programm wie auf dem eigenen Rechner, nur öffentlich erreichbar. Er vermittelt zwischen den Browsern und kennt weder Namen noch
 Inhalte, siehe [TECHNIK.md](TECHNIK.md). Gruppen öffnen nur Lehrkräfte, die sich mit OIDC anmelden. Die Klasse braucht kein Konto.
 
+## Zusammen mit Blattwerk
+
+Wer Website und Treffpunkt auf demselben Server betreibt, nimmt das fertige Beispiel im Blattwerk-Repo:
+[docs/compose](https://github.com/tna76874/blattwerk/tree/main/docs/compose), Anleitung in
+[DOCKER.md](https://github.com/tna76874/blattwerk/blob/main/docs/DOCKER.md#mit-treffpunkt-und-arbeitsblättern). Es verknüpft beide, mit Caddy oder
+hinter Traefik. Was hier folgt, ist nur der Treffpunkt allein.
+
 ## Hinter Traefik
 
 `docs/traefik/` enthält eine fertige `docker-compose.yml`.
