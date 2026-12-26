@@ -20,9 +20,9 @@ import (
 
 // lokal ist derselbe Server im Schulnetz. Browser kommen über WebRTC, weil eine https-Seite dort nichts anderes ansprechen darf.
 // Gruppen öffnet, wer an diesem Rechner sitzt: Verwaltet wird nur über http://localhost:8765. Den UDP-Port ins Schulnetz
-// öffnet er erst, wenn die Lehrkraft den Server startet oder es schon Gruppen gibt.
+// öffnet er erst, wenn die Lehrkraft den Server startet oder es schon Gruppen gibt. Jede Blattwerk-Seite darf ihn benutzen,
+// egal an welcher Adresse. Ins eigene Netz reicht er dabei nichts weiter (internet/wege.go).
 type lokal struct {
-	seiten  []string
 	lauf    context.Context
 	beende  context.CancelFunc
 	wege    *internet.Wege
@@ -44,9 +44,9 @@ type zustand struct {
 	Port      string             `json:"port"`
 }
 
-func neuLokal(seiten []string, ordner, udp string) *lokal {
+func neuLokal(ordner, udp string) *lokal {
 	lauf, beende := context.WithCancel(context.Background())
-	return &lokal{seiten: seiten, lauf: lauf, beende: beende, wege: internet.Neu(filepath.Join(ordner, "internet.json")), ordner: ordner, udp: udp}
+	return &lokal{lauf: lauf, beende: beende, wege: internet.Neu(filepath.Join(ordner, "internet.json")), ordner: ordner, udp: udp}
 }
 
 func (h *lokal) datei() string { return filepath.Join(h.ordner, "gruppen.json") }
@@ -122,7 +122,7 @@ func (h *lokal) schliesse() {
 }
 
 func (h *lokal) ServeHTTP(r http.ResponseWriter, q *http.Request) {
-	if !kopf(h.seiten, r, q) {
+	if !kopf(jede, r, q) {
 		return
 	}
 	h.besucht.Store(true)

@@ -41,10 +41,12 @@ type oeffentlich struct {
 	gruppen  *gruppen.Server
 	oauth    oauth2.Config
 	pruefer  *oidc.IDTokenVerifier
-	leitung  []string // erlaubte Adressen: name@schule.de, @schule.de oder *
-	aufsicht []string // darf im Notfall jede Gruppe löschen
-	proxy    bool     // steht hinter einem Reverse-Proxy, die Adresse der Gäste steht in X-Forwarded-For
-	sicher   bool     // Cookies nur über https
+	leitung  []string  // erlaubte Adressen: name@schule.de, @schule.de oder *
+	aufsicht []string  // darf im Notfall jede Gruppe löschen
+	material *material // Arbeitsblätter und Lösungen, nil: keine
+	leser    []string  // wer das Material bekommt, sonst wie leitung
+	proxy    bool      // steht hinter einem Reverse-Proxy, die Adresse der Gäste steht in X-Forwarded-For
+	sicher   bool      // Cookies nur über https
 	jetzt    func() time.Time
 
 	mu        sync.Mutex
@@ -66,7 +68,8 @@ type schein struct {
 }
 type anmeldung struct {
 	person
-	bis time.Time
+	material bool // darf Arbeitsblätter und Lösungen laden
+	bis      time.Time
 }
 
 func geheim() string {
@@ -156,6 +159,14 @@ func (s *oeffentlich) ServeHTTP(r http.ResponseWriter, q *http.Request) {
 	}
 	if !da {
 		sag(r, 401, "Bitte melde dich an")
+		return
+	}
+	if q.URL.Path == "/material" || strings.HasPrefix(q.URL.Path, "/material/") {
+		if s.material == nil || !l.material {
+			sag(r, 403, "Für dieses Konto gibt es hier kein Material")
+			return
+		}
+		s.material.bediene(r, q)
 		return
 	}
 	verwalte(s.gruppen, l.person, r, q)
@@ -256,7 +267,7 @@ func (s *oeffentlich) pruefe(ctx context.Context, code string, l lauf) (w anmeld
 			n = x
 		}
 	}
-	return anmeldung{person{id.Issuer + "|" + id.Subject, n, aufsicht}, s.jetzt().Add(leitzeit)}, nil
+	return anmeldung{person{id.Issuer + "|" + id.Subject, n, aufsicht}, s.material != nil && passt(s.leser, a.Email, echt), s.jetzt().Add(leitzeit)}, nil
 }
 
 func (s *oeffentlich) darfLeiten(mail string, geprueft bool) bool {
@@ -297,7 +308,7 @@ func (s *oeffentlich) einloesen(r http.ResponseWriter, q *http.Request) {
 	}
 	t := geheim()
 	s.tokens[hash(t)] = k.wer
-	gib(r, map[string]any{"token": t, "wer": k.wer.name, "bis": k.wer.bis.UnixMilli()})
+	gib(r, map[string]any{"token": t, "wer": k.wer.name, "bis": k.wer.bis.UnixMilli(), "material": k.wer.material})
 }
 
 // ---- Gäste
@@ -435,6 +446,18 @@ func starteOeffentlich(domain string) {
 	s.aufsicht = liste(wert("TREFF_AUFSICHT"))
 	if slices.Contains(s.aufsicht, "*") {
 		ende("TREFF_AUFSICHT braucht einzelne Adressen, * wäre zu viel")
+	}
+	if ort := wert("TREFF_MATERIAL"); ort != "" {
+		if s.leser = liste(wert("TREFF_MATERIAL_FUER")); len(s.leser) == 0 {
+			s.leser = wer
+		}
+		if slices.Contains(s.leser, "*") { // sonst kämen auch Lernende mit Schulkonto an alle Lösungen
+			ende("Wer das Material bekommt, muss feststehen: Trag in TREFF_MATERIAL_FUER die Adressen der Lehrkräfte ein, * geht hier nicht")
+		}
+		if s.material, err = oeffneMaterial(ort, ordner); err != nil {
+			ende("Die Materialsammlung lässt sich nicht öffnen:", err)
+		}
+		fmt.Println("Materialsammlung mit", len(s.material.dateien), "Dateien")
 	}
 	id := brauche("TREFF_OIDC_ID")
 	schema := "https://"

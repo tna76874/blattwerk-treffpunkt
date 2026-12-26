@@ -20,9 +20,9 @@ import (
 	"time"
 )
 
-// webseiten dürfen das Programm benutzen, die erste wird geöffnet. Wer Blattwerk selbst betreibt, baut mit
-// -ldflags "-X main.webseiten=https://meine.seite" oder startet mit -webseite.
-var webseiten = "https://s.hilberg.eu,http://localhost:5173,http://127.0.0.1:5173"
+// webseite öffnet das Programm, wenn noch keine Blattwerk-Seite auf es wartet. Benutzen darf es jede. Wer Blattwerk selbst
+// betreibt, baut mit -ldflags "-X main.webseite=https://meine.seite" oder startet mit -webseite.
+var webseite = "https://s.hilberg.eu"
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "gesund" { // für den Selbsttest im Container
@@ -43,7 +43,7 @@ func main() {
 }
 
 func starteLokal() {
-	seite := flag.String("webseite", webseiten, "Website, die den Server benutzen darf (mehrere mit Komma)")
+	seite := flag.String("webseite", webseite, "Blattwerk-Seite, die sich beim Start öffnet")
 	still := flag.Bool("still", false, "die Website nicht von selbst öffnen")
 	anschluss := flag.Int("port", 8765, "Port auf diesem Rechner (die Website erwartet 8765)")
 	udp := flag.Int("udp", 8766, "UDP-Port im Schulnetz, über den die Klasse kommt")
@@ -57,8 +57,8 @@ func starteLokal() {
 		*ordner = filepath.Join(d, "blattwerk-treffpunkt")
 	}
 	port := strconv.Itoa(*anschluss)
-	h := neuLokal(strings.Split(*seite, ","), *ordner, strconv.Itoa(*udp))
-	einstellungen := h.seiten[0] + "/#/treffpunkt"
+	h := neuLokal(*ordner, strconv.Itoa(*udp))
+	einstellungen := strings.TrimRight(*seite, "/") + "/#/treffpunkt"
 	konsole := inKonsole()
 	l, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil {

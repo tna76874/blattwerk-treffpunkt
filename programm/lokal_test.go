@@ -30,21 +30,21 @@ func ruf(h *lokal, methode, pfad, von, art, inhalt string) (int, string) {
 }
 
 func frisch(t *testing.T) *lokal {
-	h := neuLokal(strings.Split(webseiten, ","), t.TempDir(), "0")
+	h := neuLokal(t.TempDir(), "0")
 	t.Cleanup(h.schliesse)
 	return h
 }
 
 func TestWebseiten(t *testing.T) {
 	h := frisch(t)
-	for von, soll := range map[string]int{seite: 204, "http://localhost:5173": 204, "http://localhost:8080": 403, "http://localhost:5173.boese.example": 403, "null": 403, "": 403} {
+	for von, soll := range map[string]int{seite: 204, "http://localhost:5173": 204, "http://localhost:8080": 204, "https://blattwerk.schule.example": 204, "file://": 403, "null": 403, "": 403} {
 		if c, _ := ruf(h, "OPTIONS", "/gruppen/liste", von, "", ""); c != soll {
 			t.Error(von, c)
 		}
 	}
 	for _, p := range []string{"/", "/starte", "/gruppen/liste", "/ende", "/git/github.com/a/info/refs"} {
-		if c, _ := ruf(h, "POST", p, "https://boese.example", "application/json", "{}"); c != 403 {
-			t.Error("fremde Seite", p, c)
+		if c, _ := ruf(h, "POST", p, "", "application/json", "{}"); c != 403 {
+			t.Error("ohne Webseite", p, c)
 		}
 	}
 	for _, p := range []string{"/starte", "/ende", "/gruppen/auf"} { // ohne JSON gäbe es keine Vorabfrage

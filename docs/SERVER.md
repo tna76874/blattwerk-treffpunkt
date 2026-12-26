@@ -34,6 +34,8 @@ in der `.env` lassen sie sich ändern. Traefik muss `X-Forwarded-For` selbst set
 | `TREFF_LAUSCHE` | Anschluss hinter einem Reverse-Proxy, z. B. `:8080`. Fehlt er, holt der Server selbst ein Zertifikat von Let's Encrypt und braucht Port 80 und 443 |
 | `TREFF_ORDNER` | Ordner für `gruppen.json` |
 | `TREFF_AUFSICHT` | Wer im Notfall jede Gruppe löschen darf, einzelne Adressen mit Komma getrennt. Der Anmeldedienst muss die Adresse als geprüft melden (`email_verified`) |
+| `TREFF_MATERIAL` | Pfad zur Materialsammlung `material.json`, siehe unten. Fehlt er, gibt es kein Material |
+| `TREFF_MATERIAL_FUER` | Wer ihn bekommt, Schreibweise wie `TREFF_LEITUNG`. Fehlt die Liste, gilt `TREFF_LEITUNG`. `*` ist hier nicht erlaubt |
 
 Jede Variable gibt es auch mit `_DATEI` am Ende, dann steht dort der Pfad zu einer Datei mit dem Wert (Docker Secrets).
 
@@ -43,9 +45,31 @@ Adresse in `X-Forwarded-For`.
 Den Namen (`TREFF_DOMAIN`) nicht ändern, solange Gruppen ihn benutzen: Er steht in jeder Unterschrift, alle Einladungen dorthin würden
 ungültig.
 
+## Arbeitsblätter für Lehrkräfte
+
+Der Server kann den ganzen Bestand ausgeben: Arbeitsblätter, Lösungen, Lösungscodes, Sammelbände und Arbeitshefte. Angemeldete Lehrkräfte
+sehen sie auf der Blattwerk-Seite direkt bei Fach und Lektion, einzeln oder als ZIP zum Herunterladen. Die Blätter liegen nur hier.
+Den Anmeldeknopf bekommt Blattwerk mit `BLATTWERK_TREFFPUNKT=treff.example.org` (Docker-Image).
+
+1. Im privaten Repo `blattwerk-inhalt` die Sammlung schreiben: `python3 werkzeuge/material/sammeln.py`. Es entsteht `material.json`, eine
+   einzige Datei mit allen PDFs und Lösungscodes. Der Server benutzt sie so, wie sie ist.
+2. Datei auf den Server legen und in der `docker-compose.yml` die Zeilen zu `TREFF_MATERIAL` und `material.json` einschalten. Der Benutzer im
+   Container (Nummer 65532) muss sie lesen dürfen, zum Beispiel mit `chown 65532 material.json` und `chmod 400 material.json`.
+3. `docker compose up -d`. Beim Start liest der Server die Datei einmal durch, das dauert einige Sekunden. Eine neue Fassung
+   wirkt nach `docker compose restart`. Alle melden sich danach neu an.
+
+Die Datei bestimmt, was Lehrkräfte auf der Website sehen: Arten, Namen und Reihenfolge stehen darin, neue erscheinen von selbst. Jeder
+Browser lädt ein PDF nur einmal und hebt es verschlüsselt auf. Den Schlüssel dazu gibt es nur nach der Anmeldung, er liegt in
+`/daten/material.schluessel`. Löscht man ihn, laden alle neu.
+
+Mit den Codes öffnen Lehrkräfte auf der Website Lösungen, ohne etwas einzutippen.
+
+**In der Sammlung stehen alle Lösungen und Codes im Klartext.** Sie gehört nie in ein öffentliches Repo, ein Image oder einen Ordner, den ein
+Webserver ausliefert. Haben auch Lernende Adressen unter `@schule.de`, dann in `TREFF_MATERIAL_FUER` die Lehrkräfte einzeln eintragen.
+
 ## Sichern
 
-Es gibt nur eine Datei, `/daten/gruppen.json`. Darin stehen Kennungen und öffentliche Schlüssel der Gruppen. Geht sie verloren, öffnet die
+Wichtig ist nur `/daten/gruppen.json`. Darin stehen Kennungen und öffentliche Schlüssel der Gruppen. Geht sie verloren, öffnet die
 Lehrkraft ihre Gruppen neu, die Daten liegen ohnehin bei der Klasse. Nur die Liste der gelöschten Gruppen wäre weg.
 
 Von Version 1 bleibt `treffpunkt.db` unbenutzt liegen. Räume und Konten daraus lassen sich nicht übernehmen, `TREFF_SCHLUESSEL`,
@@ -53,6 +77,6 @@ Von Version 1 bleibt `treffpunkt.db` unbenutzt liegen. Räume und Konten daraus 
 
 ## Datenschutz
 
-Auf dem Server liegen keine Namen und keine Inhalte. Er verarbeitet IP-Adressen und zufällige Kennungen der gerade Verbundenen, Größe und
+Auf dem Server liegen keine Namen und keine Inhalte der Gruppen. Er verarbeitet IP-Adressen und zufällige Kennungen der gerade Verbundenen, Größe und
 Zeitpunkt der Pakete, alles nur im Arbeitsspeicher. Die Daten der Klasse liegen verschlüsselt auf den Geräten aller Mitglieder. Vor dem
 Einsatz mit Schulleitung und Datenschutzbeauftragten klären.

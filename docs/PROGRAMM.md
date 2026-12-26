@@ -13,7 +13,7 @@ Das Programm ist nicht signiert. Windows: „Weitere Informationen“ → „Tro
 
 - Die Klasse muss **UDP 8766** auf diesem Rechner erreichen. Die Firewall fragt beim ersten Mal, private Netze erlauben.
 - Trennt das WLAN die Geräte voneinander („Client Isolation“) oder sind Lehrer- und Schülernetz getrennt, muss die Administration diesen einen Port freigeben.
-- Port 8765 ist nur vom eigenen Rechner erreichbar. Darüber spricht die Website mit dem Programm.
+- Port 8765 ist nur vom eigenen Rechner erreichbar. Darüber spricht die Website mit dem Programm. Es nimmt jede Webseite an, damit Blattwerk an jeder Adresse funktioniert. Solange es läuft, könnte deshalb auch eine fremde Seite, die auf diesem Rechner offen ist, Gruppen auflisten oder löschen und den Weg ins Internet mitbenutzen. Inhalte und Namen der Gruppen kommen so nicht heraus, Adressen im eigenen Netz bleiben gesperrt. Nach dem Unterricht das Fenster schließen.
 - Ändert sich die Adresse des Rechners, trägt die Website sie selbst in der Gruppe ein. Wer gerade nicht verbunden war, gibt die neue Adresse unter **Mein Platz** ein oder bekommt einen neuen Link.
 
 ## Weg ins Internet
@@ -37,7 +37,7 @@ Eine `treffpunkt.db` aus Version 1 bleibt unangetastet liegen, wird aber nicht m
 
 | Schalter | Bedeutung |
 |---|---|
-| `-webseite https://…` | andere Blattwerk-Seite erlauben |
+| `-webseite https://…` | Blattwerk-Seite, die sich beim Start öffnet |
 | `-ordner PFAD` | anderer Ordner |
 | `-udp 8766` | anderer Port für die Klasse |
 | `-still` | ohne Fenster und ohne Browser |

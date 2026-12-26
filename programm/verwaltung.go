@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 
 	"github.com/tna76874/blattwerk-treffpunkt/gruppen"
@@ -51,13 +52,16 @@ func fehler(r http.ResponseWriter, err error) {
 	}
 }
 
+// jede heißt: Alle Webseiten dürfen. Das gilt auf dem eigenen Rechner, denn Blattwerk läuft an vielen Adressen.
+var jede []string
+
 // kopf setzt die Kopfzeilen und prüft, ob diese Webseite darf. false heißt: schon beantwortet.
 func kopf(seiten []string, r http.ResponseWriter, q *http.Request) bool {
 	h, von := r.Header(), q.Header.Get("Origin")
 	h.Set("Vary", "Origin")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	if von == "" || !slices.Contains(seiten, von) {
+	if !istWebseite(von) || seiten != nil && !slices.Contains(seiten, von) {
 		sag(r, 403, "Diese Webseite darf den Server nicht benutzen")
 		return false
 	}
@@ -71,6 +75,12 @@ func kopf(seiten []string, r http.ResponseWriter, q *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+// istWebseite lehnt Aufrufe ohne Herkunft und solche aus Dateien oder abgeschotteten Rahmen („null“) ab.
+func istWebseite(von string) bool {
+	u, err := url.Parse(von)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }
 
 // nurJSON verlangt POST mit JSON. Das zwingt den Browser zur Vorabfrage, fremde Webseiten können so nichts auslösen.

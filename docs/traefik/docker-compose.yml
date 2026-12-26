@@ -3,8 +3,8 @@
 #   cp .env.beispiel .env      # ausfüllen
 #   docker compose up -d
 #
-# Benötigte Variablen (in .env): TREFF_HOST, TREFF_LEITUNG, OIDC_ISSUER, OIDC_CLIENT_ID
-# Optional: OIDC_CLIENT_SECRET, TREFF_WEBSEITEN, TREFF_IMAGE,
+# Benötigte Variablen (in .env): TREFF_HOST, TREFF_WEBSEITEN, TREFF_LEITUNG, OIDC_ISSUER, OIDC_CLIENT_ID
+# Optional: OIDC_CLIENT_SECRET, TREFF_IMAGE,
 #           TREFF_AUFSICHT, TRAEFIK_NETWORK, TRAEFIK_ENTRYPOINT_HTTP(S), TRAEFIK_CERTRESOLVER
 
 name: treffpunkt
@@ -18,7 +18,7 @@ services:
       TREFF_LAUSCHE: ":8080"
       TREFF_DOMAIN: ${TREFF_HOST:?TREFF_HOST fehlt}
       # Webseiten, auf denen Blattwerk läuft und die diesen Server benutzen dürfen (mehrere mit Komma).
-      TREFF_WEBSEITEN: ${TREFF_WEBSEITEN:-https://s.hilberg.eu}
+      TREFF_WEBSEITEN: ${TREFF_WEBSEITEN:?TREFF_WEBSEITEN fehlt}
       # Wer Gruppen öffnen darf: name@schule.de, @schule.de oder * (alle, die der Anmeldedienst kennt).
       TREFF_LEITUNG: ${TREFF_LEITUNG:?TREFF_LEITUNG fehlt}
       TREFF_OIDC_AUSSTELLER: ${OIDC_ISSUER:?OIDC_ISSUER fehlt}
@@ -27,8 +27,12 @@ services:
       TREFF_OIDC_GEHEIM: ${OIDC_CLIENT_SECRET:-}
       # Wer im Notfall jede Gruppe löschen darf (einzelne Adressen).
       TREFF_AUFSICHT: ${TREFF_AUFSICHT:-}
+      # Arbeitsblätter, Sammelbände und Lösungen für angemeldete Lehrkräfte, siehe docs/SERVER.md. Dazu unten die Zeile bei volumes einschalten.
+      # TREFF_MATERIAL: /material.json
+      # TREFF_MATERIAL_FUER: ${TREFF_MATERIAL_FUER:-}
     volumes:
       - daten:/daten
+      # - ./material.json:/material.json:ro
     networks:
       - treffpunkt_local_network
       - traefik_network
