@@ -93,7 +93,7 @@ func meldeAn(t *testing.T, h *httptest.Server, zurueck, pruef string) (int, stri
 	j, _ := cookiejar.New(nil)
 	ziel := ""
 	c := http.Client{Jar: j, CheckRedirect: func(q *http.Request, _ []*http.Request) error {
-		if q.URL.Host == "s.hilberg.eu" {
+		if q.URL.Host == "blattwerk.example" {
 			ziel = q.URL.String()
 			return http.ErrUseLastResponse
 		}

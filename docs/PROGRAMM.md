@@ -37,7 +37,7 @@ Eine `treffpunkt.db` aus Version 1 bleibt unangetastet liegen, wird aber nicht m
 
 | Schalter | Bedeutung |
 |---|---|
-| `-webseite https://…` | Blattwerk-Seite, die sich beim Start öffnet |
+| `-webseite https://…` | Blattwerk-Seite, die sich beim Start öffnet. Ohne Angabe öffnet sich keine: Eine feste Adresse ist nicht eingebaut |
 | `-ordner PFAD` | anderer Ordner |
 | `-udp 8766` | anderer Port für die Klasse |
 | `-still` | ohne Fenster und ohne Browser |

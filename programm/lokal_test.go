@@ -16,7 +16,7 @@ import (
 	"github.com/tna76874/blattwerk-treffpunkt/gruppen"
 )
 
-const seite = "https://s.hilberg.eu"
+const seite = "https://blattwerk.example"
 
 func ruf(h *lokal, methode, pfad, von, art, inhalt string) (int, string) {
 	q := httptest.NewRequest(methode, pfad, strings.NewReader(inhalt))

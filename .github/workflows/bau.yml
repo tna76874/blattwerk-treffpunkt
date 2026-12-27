@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # Andere Startseite des Programms: Repository-Variable WEBSEITE setzen. Benutzen darf es jede Blattwerk-Seite.
+      # Seite, die sich beim Start öffnet: Repository-Variable WEBSEITE setzen. Ohne sie öffnet sich keine. Benutzen darf es jede Blattwerk-Seite.
       - run: sh bauen.sh
         env:
           WEBSEITE: ${{ vars.WEBSEITE }}

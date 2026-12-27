@@ -20,9 +20,19 @@ import (
 	"time"
 )
 
-// webseite öffnet das Programm, wenn noch keine Blattwerk-Seite auf es wartet. Benutzen darf es jede. Wer Blattwerk selbst
-// betreibt, baut mit -ldflags "-X main.webseite=https://meine.seite" oder startet mit -webseite.
-var webseite = "https://s.hilberg.eu"
+// webseite öffnet das Programm, wenn noch keine Blattwerk-Seite auf es wartet. Benutzen darf es jede. Eine Adresse ist nicht
+// eingebaut: Sie kommt beim Bauen mit -ldflags "-X main.webseite=https://meine.seite" oder beim Start mit -webseite. Ohne sie
+// öffnet das Programm nichts und sagt, wie es weitergeht.
+var webseite = ""
+
+// hinweis sagt, wo es weitergeht. adresse ist leer, wenn keine Seite bekannt ist.
+func hinweis(seite string) (text, adresse string) {
+	if seite = strings.TrimRight(strings.TrimSpace(seite), "/"); seite == "" {
+		return "Alles Weitere geht im Browser: Öffne dein Blattwerk und wähle dort „Treffpunkt“ und „Treffpunkt aufmachen“.", ""
+	}
+	adresse = seite + "/#/treffpunkt"
+	return "Alles Weitere steht auf der Website:\n" + adresse, adresse
+}
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "gesund" { // für den Selbsttest im Container
@@ -58,7 +68,7 @@ func starteLokal() {
 	}
 	port := strconv.Itoa(*anschluss)
 	h := neuLokal(*ordner, strconv.Itoa(*udp))
-	einstellungen := strings.TrimRight(*seite, "/") + "/#/treffpunkt"
+	weiter, einstellungen := hinweis(*seite)
 	konsole := inKonsole()
 	l, err := net.Listen("tcp", "127.0.0.1:"+port)
 	if err != nil {
@@ -75,7 +85,7 @@ func starteLokal() {
 		}
 	}
 	h.starteWieder()
-	text := fmt.Sprintf("Der Blattwerk-Treffpunkt %s läuft.\n\nLass dieses Fenster offen, solange du ihn brauchst. Schließt du es, ist der Server aus.\n\nAlles Weitere steht auf der Website:\n%s", Version, einstellungen)
+	text := fmt.Sprintf("Der Blattwerk-Treffpunkt %s läuft.\n\nLass dieses Fenster offen, solange du ihn brauchst. Schließt du es, ist der Server aus.\n\n%s", Version, weiter)
 	if konsole {
 		setzeTitel(titel + " läuft")
 		fmt.Printf("%s\n\n%s: dieses Fenster schließen oder Strg+C drücken.\n", text, knopf)
@@ -86,7 +96,7 @@ func starteLokal() {
 			}
 		}()
 	}
-	if !*still { // Wartet auf der Website schon jemand, geht es dort weiter. Sonst öffnet sich die Seite.
+	if !*still && einstellungen != "" { // Wartet auf der Website schon jemand, geht es dort weiter. Sonst öffnet sich die Seite.
 		time.AfterFunc(5*time.Second, func() {
 			if !h.besucht.Load() && h.lauf.Err() == nil {
 				oeffne(einstellungen)
