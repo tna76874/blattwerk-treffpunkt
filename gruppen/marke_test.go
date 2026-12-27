@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -92,13 +94,17 @@ func TestMarke(t *testing.T) {
 	if m := ka.marke(t, map[string]any{"nr": 3, "marke": zettel("4"), "frei": true, "zeichen": chef(na, zettel("4"), 3)}); !m.Ok || m.Nr != 4 {
 		t.Fatal(m)
 	}
+	// Wer eine Marke gesetzt hat, steht nirgends auf der Platte.
+	if b, _ := os.ReadFile(datei); !strings.Contains(string(b), zettel("4")) || strings.Contains(string(b), anna) || strings.Contains(string(b), ben) {
+		t.Fatal("unerwartet gespeichert", string(b))
+	}
 	// Nach einem Neustart gilt dieselbe Nummer.
 	r2, err := Oeffne(datei, domain)
 	if err != nil {
 		t.Fatal(err)
 	}
 	kc, _, nc := rein(t, r2, w, b, g, ben)
-	if m := kc.marke(t, map[string]any{"nr": -1}); m.Nr != 4 || m.Marke != zettel("4") || m.Id != anna {
+	if m := kc.marke(t, map[string]any{"nr": -1}); m.Nr != 4 || m.Marke != zettel("4") || m.Id != "" {
 		t.Fatal(m)
 	}
 	if m := kc.marke(t, map[string]any{"nr": 4, "marke": "", "zeichen": chef(nc, "", 4)}); !m.Ok || m.Nr != 0 {

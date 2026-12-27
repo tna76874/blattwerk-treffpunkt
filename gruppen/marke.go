@@ -15,9 +15,9 @@ import (
 type marke struct {
 	Nr int64  `json:"nr"`
 	D  string `json:"d"`
-	Id string `json:"id"` // wer sie gesetzt hat
 
-	halter string    // wer sie gerade führt
+	// Nur im Arbeitsspeicher, nach einem Neustart weiß der Server davon nichts mehr:
+	halter string    // Kennung dessen, der sie gerade hält
 	bis    time.Time // solange darf sie niemand anderes setzen
 }
 
@@ -39,7 +39,7 @@ func (s *Server) setzeMarke(l *leitung, nonce string, e eingang) error {
 	antwort := func(ok bool, f string) error {
 		a := meldung{T: "marke", Name: e.Name, Frage: e.Frage, Ok: ok, F: f}
 		if m != nil {
-			a.Nr, a.Marke, a.Id = m.Nr, m.D, m.Id
+			a.Nr, a.Marke = m.Nr, m.D
 		}
 		l.sag(a)
 		return nil
@@ -88,7 +88,7 @@ func (s *Server) setzeMarke(l *leitung, nonce string, e eingang) error {
 	case m != nil && !chef && m.halter != "" && m.halter != l.id && j.Before(m.bis):
 		return antwort(false, "gehalten")
 	}
-	neu := &marke{Nr: e.Nr + 1, D: e.Marke, Id: l.id}
+	neu := &marke{Nr: e.Nr + 1, D: e.Marke}
 	if !e.Frei {
 		neu.halter, neu.bis = l.id, j.Add(haltezeit)
 	}
@@ -102,7 +102,7 @@ func (s *Server) setzeMarke(l *leitung, nonce string, e eingang) error {
 	m = neu
 	for _, x := range g.da {
 		if x != l {
-			x.sag(meldung{T: "marke", Name: e.Name, Nr: m.Nr, Marke: m.D, Id: m.Id})
+			x.sag(meldung{T: "marke", Name: e.Name, Nr: m.Nr, Marke: m.D})
 		}
 	}
 	return antwort(true, "")

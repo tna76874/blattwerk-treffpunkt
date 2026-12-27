@@ -21,7 +21,7 @@ Einen Code, mit dem beliebige Leute beitreten, gibt es nicht.
 
 | gespeichert (`gruppen.json`) | nur im Arbeitsspeicher | nie |
 |---|---|---|
-| Kennung und öffentlicher Schlüssel der Gruppe, Hash der Lehrkraft, Zeitpunkt des Öffnens, Kennungen gesperrter Links, bis zu vier versiegelte Marken mit ihrer Nummer | wer gerade verbunden ist (zufällige Kennung, IP-Adresse), Größe und Zeitpunkt der Pakete, Name der angemeldeten Lehrkraft | Namen der Gruppe und der Klasse, Inhalte, Einladungen, PINs, private Schlüssel |
+| Kennung und öffentlicher Schlüssel der Gruppe, Hash der Lehrkraft, Zeitpunkt des Öffnens, Kennungen gesperrter Links, bis zu vier versiegelte Marken mit ihrer Nummer | wer gerade verbunden ist (zufällige Kennung, IP-Adresse), Größe und Zeitpunkt der Pakete, Name der angemeldeten Lehrkraft, zu jeder Marke die Kennung dessen, der sie gerade hält, und bis wann | Namen der Gruppe und der Klasse, Inhalte, Einladungen, PINs, private Schlüssel |
 
 Eine Mitgliederliste braucht er nicht: Jede Einladung trägt einen Pass, den der Schlüssel der Gruppe unterschrieben hat.
 
@@ -36,9 +36,10 @@ Mitgliedern liegt. Fällt einer aus, geht es über den anderen weiter.
 Manches darf es nur einmal geben, zum Beispiel den gültigen Spielstand einer gemeinsamen Welt. Dafür hebt der Server je Gruppe bis zu vier
 Marken auf: versiegelte Zettel bis 4000 Zeichen mit fortlaufender Nummer. Lesen kann er sie nicht. Er sorgt nur für eines: **Ersetzen darf eine
 Marke nur, wer ihre jetzige Nummer nennt.** Wollen zwei zugleich, gewinnt genau einer. Wer sie zuletzt gesetzt hat, hält sie 20 Sekunden und
-kann das verlängern; so lange weist der Server andere ab. Anlegen, löschen und einer haltenden Person wegnehmen darf sie nur die Leitung, mit
+kann das verlängern (wer das ist, steht nur im Arbeitsspeicher, nie in der Datei); so lange weist der Server andere ab. Anlegen, löschen und einer haltenden Person wegnehmen darf sie nur die Leitung, mit
 Unterschrift der Gruppe. Eine Marke gilt erst, wenn sie auf der Platte steht. Sie lebt an genau einem Server, mehrere gleichen sie nicht ab. Der
-Spielstand selbst liegt bei den Mitgliedern, nie hier. Das Gegenstück im Browser beschreibt
+Spielstand selbst liegt bei den Mitgliedern, nie hier. Was der Server dabei mitbekommt: welche zufällige Kennung gerade hält und wann sich eine
+Marke ändert, also wann ungefähr gespielt wird. Den Inhalt, die Namen und den Spielstand sieht er nicht. Das Gegenstück im Browser beschreibt
 [LUANTI.md](https://github.com/tna76874/blattwerk/blob/main/docs/LUANTI.md).
 
 ## Löschen
