@@ -21,7 +21,7 @@ Einen Code, mit dem beliebige Leute beitreten, gibt es nicht.
 
 | gespeichert (`gruppen.json`) | nur im Arbeitsspeicher | nie |
 |---|---|---|
-| Kennung und öffentlicher Schlüssel der Gruppe, Hash der Lehrkraft, Zeitpunkt des Öffnens, Kennungen gesperrter Links | wer gerade verbunden ist (zufällige Kennung, IP-Adresse), Größe und Zeitpunkt der Pakete, Name der angemeldeten Lehrkraft | Namen der Gruppe und der Klasse, Inhalte, Einladungen, PINs, private Schlüssel |
+| Kennung und öffentlicher Schlüssel der Gruppe, Hash der Lehrkraft, Zeitpunkt des Öffnens, Kennungen gesperrter Links, bis zu vier versiegelte Marken mit ihrer Nummer | wer gerade verbunden ist (zufällige Kennung, IP-Adresse), Größe und Zeitpunkt der Pakete, Name der angemeldeten Lehrkraft | Namen der Gruppe und der Klasse, Inhalte, Einladungen, PINs, private Schlüssel |
 
 Eine Mitgliederliste braucht er nicht: Jede Einladung trägt einen Pass, den der Schlüssel der Gruppe unterschrieben hat.
 
@@ -30,6 +30,16 @@ Eine Mitgliederliste braucht er nicht: Jede Einladung trägt einen Pass, den der
 Eine Gruppe darf sich an mehreren Servern treffen, zum Beispiel im Unterricht am Rechner der Lehrkraft und zu Hause an einem im Internet. Die
 Lehrkraft trägt sie unter **Server** ein, alle Mitglieder erfahren es über die Gruppe selbst. Der Stand ist überall derselbe, weil er bei den
 Mitgliedern liegt. Fällt einer aus, geht es über den anderen weiter.
+
+## Marken
+
+Manches darf es nur einmal geben, zum Beispiel den gültigen Spielstand einer gemeinsamen Welt. Dafür hebt der Server je Gruppe bis zu vier
+Marken auf: versiegelte Zettel bis 4000 Zeichen mit fortlaufender Nummer. Lesen kann er sie nicht. Er sorgt nur für eines: **Ersetzen darf eine
+Marke nur, wer ihre jetzige Nummer nennt.** Wollen zwei zugleich, gewinnt genau einer. Wer sie zuletzt gesetzt hat, hält sie 20 Sekunden und
+kann das verlängern; so lange weist der Server andere ab. Anlegen, löschen und einer haltenden Person wegnehmen darf sie nur die Leitung, mit
+Unterschrift der Gruppe. Eine Marke gilt erst, wenn sie auf der Platte steht. Sie lebt an genau einem Server, mehrere gleichen sie nicht ab. Der
+Spielstand selbst liegt bei den Mitgliedern, nie hier. Das Gegenstück im Browser beschreibt
+[LUANTI.md](https://github.com/tna76874/blattwerk/blob/main/docs/LUANTI.md).
 
 ## Löschen
 
@@ -52,7 +62,7 @@ Erzwingen lässt sich das nicht: Ein Browser, der nie wieder online geht oder de
 ## Grenzen
 
 - **Die Lehrkraft gibt alle Schlüssel aus und könnte damit alles lesen**, auch Nachrichten zwischen anderen und Arbeitsstände. Die Oberfläche zeigt ihr das nicht, technisch verhindern lässt es sich nicht.
-- Neues kommt nur an, wenn zwei Mitglieder gleichzeitig online sind. Der Server hebt nichts auf.
+- Neues kommt nur an, wenn zwei Mitglieder gleichzeitig online sind. Der Server hebt keine Inhalte auf.
 - Mitglieder sehen von fremden Einträgen Absender, Zeit und Größe.
 - Ein gesperrtes Mitglied behält, was es schon hat.
 - Wer den Einladungslink einer Person mitliest, liest auch ihre alten Nachrichten. Links nicht über offene Kanäle verschicken.
@@ -76,6 +86,7 @@ JSON über WebSocket (`/ws`) oder einen WebRTC-Datenkanal, sonst kein Unterschie
 | `tuer`: Nummer der Tür, `klopf`: jemand mit PIN | `klopf`: ohne Ausweis, höchstens sechs kurze Pakete an eine offene Tür |
 | `stand`: `da`, `weg` oder `unbekannt` | `stand`: ohne Ausweis, gibt es die Gruppe noch? |
 | `geloescht`, `nein`, `fehler` | |
+| `marke`: Nummer und Inhalt, als Antwort oder weil jemand sie ersetzt hat | `marke`: lesen, halten oder ersetzen |
 
 Verwaltet wird über HTTP: `/gruppen/auf`, `/gruppen/weg`, `/gruppen/liste`, im Internet mit OIDC, auf dem eigenen Rechner nur von dort. Quelltext:
 `gruppen/`, Gegenstück in Blattwerk: `src/treff/gruppe/`.
