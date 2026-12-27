@@ -6,7 +6,7 @@
 // Teils. Wer hereinwill, zeigt einen Pass (Unterschrift der Lehrkraft unter Kennung und Schlüssel des Mitglieds) und beweist,
 // dass er den Schlüssel hat. So muss der Server niemanden kennen, und die Lehrkraft muss dafür nicht verbunden sein.
 // Auf der Platte steht je Gruppe nur: Kennung, öffentlicher Schlüssel, Hash der Lehrkraft, Zeit, gesperrte Kennungen,
-// und nach dem Löschen nur noch die Kennung mit dem Vermerk „gelöscht“, damit auch später Verbundene ihre Daten löschen.
+// ein paar versiegelte Zettel mit Nummer (marke.go), und nach dem Löschen nur noch die Kennung mit dem Vermerk „gelöscht“, damit auch später Verbundene ihre Daten löschen.
 package gruppen
 
 import (
@@ -36,12 +36,13 @@ const (
 )
 
 type gruppe struct {
-	Id        string   `json:"id"`
-	Pub       []byte   `json:"pub,omitempty"`
-	Wer       string   `json:"wer,omitempty"` // Hash der Lehrkraft
-	Seit      int64    `json:"seit,omitempty"`
-	Gesperrt  []string `json:"gesperrt,omitempty"`
-	Geloescht int64    `json:"geloescht,omitempty"`
+	Id        string            `json:"id"`
+	Pub       []byte            `json:"pub,omitempty"`
+	Wer       string            `json:"wer,omitempty"` // Hash der Lehrkraft
+	Seit      int64             `json:"seit,omitempty"`
+	Gesperrt  []string          `json:"gesperrt,omitempty"`
+	Geloescht int64             `json:"geloescht,omitempty"`
+	Marken    map[string]*marke `json:"marken,omitempty"` // versiegelte Zettel, siehe marke.go
 	da        map[int64]*leitung
 }
 
@@ -241,6 +242,10 @@ type meldung struct {
 	Zeit  int64           `json:"zeit,omitempty"`
 	D     json.RawMessage `json:"d,omitempty"`
 	F     string          `json:"f,omitempty"`
+	Name  string          `json:"name,omitempty"`
+	Marke string          `json:"marke,omitempty"`
+	Frage string          `json:"frage,omitempty"`
+	Ok    bool            `json:"ok,omitempty"`
 }
 type wer struct {
 	Nr int64  `json:"nr"`
@@ -256,6 +261,12 @@ type eingang struct {
 	An      int64           `json:"an"`
 	Ids     []string        `json:"ids"`
 	D       json.RawMessage `json:"d"`
+	Name    string          `json:"name"`
+	Nr      int64           `json:"nr"`
+	Marke   string          `json:"marke"`
+	Frage   string          `json:"frage"` // kommt in der Antwort zurück
+	Halt    bool            `json:"halt"`
+	Frei    bool            `json:"frei"`
 }
 
 type leitung struct {
@@ -449,6 +460,11 @@ func (s *Server) nimm(l *leitung, nonce string, e eingang) error {
 		return nil
 	case "tuer":
 		return s.oeffneTuer(l, nonce, e)
+	case "marke":
+		if len(e.Frage) > 20 {
+			return errors.New("Unbrauchbare Marke")
+		}
+		return s.setzeMarke(l, nonce, e)
 	case "sperre": // die ganze Liste, unterschrieben mit dem Schlüssel der Gruppe
 		if len(e.Ids) > maxGesperrt || !s.stimmt(g.Pub, e.Zeichen, "sperre", append([]string{s.name, nonce, g.Id}, e.Ids...)...) {
 			return errors.New("Das darf nur die Leitung")
@@ -462,6 +478,7 @@ func (s *Server) nimm(l *leitung, nonce string, e eingang) error {
 			g.Gesperrt = alt
 			return errors.New("Das hat nicht geklappt")
 		}
+		g.loseMarken(e.Ids)
 		for _, x := range g.da {
 			if slices.Contains(e.Ids, x.id) {
 				x.sag(meldung{T: "nein", F: "Diese Einladung gilt nicht mehr. Lass dir eine neue geben"})
