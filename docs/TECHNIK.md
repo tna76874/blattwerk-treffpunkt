@@ -21,7 +21,7 @@ Einen Code, mit dem beliebige Leute beitreten, gibt es nicht.
 
 | gespeichert (`gruppen.json`) | nur im Arbeitsspeicher | nie |
 |---|---|---|
-| Kennung und öffentlicher Schlüssel der Gruppe, Hash der Lehrkraft, Zeitpunkt des Öffnens, Kennungen gesperrter Links, bis zu vier versiegelte Marken mit ihrer Nummer | wer gerade verbunden ist (zufällige Kennung, IP-Adresse), Größe und Zeitpunkt der Pakete, Name der angemeldeten Lehrkraft, zu jeder Marke die Kennung dessen, der sie gerade hält, und bis wann | Namen der Gruppe und der Klasse, Inhalte, Einladungen, PINs, private Schlüssel |
+| Kennung und öffentlicher Schlüssel der Gruppe, Hash der Lehrkraft, Zeitpunkt des Öffnens, Kennungen gesperrter Links, bis zu vier versiegelte Marken mit ihrer Nummer, bei einem [Luanti-Server](LUANTI.md) dessen Kennung, wer draußen bleibt, und Prüfsummen der Benutzernamen | wer gerade verbunden ist (zufällige Kennung, IP-Adresse), Größe und Zeitpunkt der Pakete, Name der angemeldeten Lehrkraft, zu jeder Marke die Kennung dessen, der sie gerade hält, und bis wann | Namen der Gruppe und der Klasse, Inhalte, Einladungen, PINs, private Schlüssel |
 
 Eine Mitgliederliste braucht er nicht: Jede Einladung trägt einen Pass, den der Schlüssel der Gruppe unterschrieben hat.
 
@@ -86,6 +86,7 @@ JSON über WebSocket (`/ws`) oder einen WebRTC-Datenkanal, sonst kein Unterschie
 | `von`: Paket von einer Verbindung | `sperre`, `loesche`, `tuer`: nur mit Unterschrift der Gruppe |
 | `tuer`: Nummer der Tür, `klopf`: jemand mit PIN | `klopf`: ohne Ausweis, höchstens sechs kurze Pakete an eine offene Tür |
 | `stand`: `da`, `weg` oder `unbekannt` | `stand`: ohne Ausweis, gibt es die Gruppe noch? |
+| `luanti`: Antworten und Spielpakete | `luanti`: `liste`, `spielt`, `setze`, `raus` nur mit Unterschrift der Gruppe, dazu `auf`, `p`, `zu`, siehe [Weiterleitung](LUANTI.md) |
 | `geloescht`, `nein`, `fehler` | |
 | `marke`: Nummer und Inhalt, als Antwort oder weil jemand sie ersetzt hat | `marke`: lesen, halten oder ersetzen |
 

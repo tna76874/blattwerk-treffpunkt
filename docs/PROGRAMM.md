@@ -22,6 +22,10 @@ Für `git clone` sucht das Programm den Weg selbst: Einstellung des Systems, `HT
 
 Die Klasse darf diesen Weg mitbenutzen, wenn die Lehrkraft ihn unter **Regeln** einschaltet und ihre Blattwerk-Seite offen ist.
 
+## Luanti-Server freigeben
+
+Soll eine Gruppe auf einem gewöhnlichen Luanti-Server spielen, trägst du ihn in Blattwerk im Reiter **Luanti** unter „Luanti-Server“ ein. Das geht nur an diesem Rechner. Das Programm fragt in einem eigenen Fenster nach, denn das kann keine Webseite für dich anklicken. Erlaubt sind auch Adressen im eigenen Netz, zum Beispiel `localhost:30000`, wenn der Luanti-Server auf demselben Rechner läuft. Unter Linux braucht das Fenster `zenity` oder `kdialog`, sonst fragt das Programm im Terminal. Was gefiltert wird, steht in [LUANTI.md](LUANTI.md).
+
 ## Dateien
 
 | System | Ordner |
@@ -29,7 +33,7 @@ Die Klasse darf diesen Weg mitbenutzen, wenn die Lehrkraft ihn unter **Regeln** 
 | Windows | `%AppData%\blattwerk-treffpunkt\` |
 | Linux | `~/.config/blattwerk-treffpunkt/` |
 
-`ausweis.pem` ist der Ausweis des Servers, `gruppen.json` die Liste der offenen Gruppen, ohne Namen und Inhalte. Geht der Ausweis verloren, gelten die Links zu diesem Server nicht mehr. Zum Umziehen den Ordner bei geschlossenem Programm kopieren.
+`ausweis.pem` ist der Ausweis des Servers, `gruppen.json` die Liste der offenen Gruppen, ohne Namen und Inhalte, `luanti.json` die freigegebenen Luanti-Server. Geht der Ausweis verloren, gelten die Links zu diesem Server nicht mehr. Zum Umziehen den Ordner bei geschlossenem Programm kopieren.
 
 Eine `treffpunkt.db` aus Version 1 bleibt unangetastet liegen, wird aber nicht mehr benutzt. Räume und Konten daraus lassen sich nicht übernehmen.
 

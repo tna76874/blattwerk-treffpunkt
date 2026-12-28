@@ -45,6 +45,7 @@ in der `.env` lassen sie sich ändern. Traefik muss `X-Forwarded-For` selbst set
 | `TREFF_MATERIAL_FUER` | Wer ihn bekommt, Schreibweise wie `TREFF_LEITUNG`. Fehlt die Liste, gilt `TREFF_LEITUNG`. `*` ist hier nicht erlaubt |
 
 Jede Variable gibt es auch mit `_DATEI` am Ende, dann steht dort der Pfad zu einer Datei mit dem Wert (Docker Secrets).
+| `TREFF_LUANTI` | Luanti-Server, auf denen Gruppen spielen dürfen, siehe unten. Fehlt er, geht das nicht |
 
 `TREFF_LAUSCHE` nur hinter einem Reverse-Proxy benutzen und den Port nicht nach außen freigeben: Der Server glaubt dann der
 Adresse in `X-Forwarded-For`.
@@ -74,6 +75,33 @@ Mit den Codes öffnen Lehrkräfte auf der Website Lösungen, ohne etwas einzutip
 **In der Sammlung stehen alle Lösungen und Codes im Klartext.** Sie gehört nie in ein öffentliches Repo, ein Image oder einen Ordner, den ein
 Webserver ausliefert. Haben auch Lernende Adressen unter `@schule.de`, dann in `TREFF_MATERIAL_FUER` die Lehrkräfte einzeln eintragen.
 
+## Luanti-Server
+
+Gruppen können statt in ihrer eigenen Welt auf einem gewöhnlichen Luanti-Server spielen. Der Treffpunkt leitet dorthin weiter, aber nur zu Servern, die du hier freigibst. Ein Eintrag je Zeile oder durch `;` getrennt, `#` beginnt eine Bemerkung:
+
+```yaml
+      TREFF_LUANTI: |
+        bau | Bauserver der Schule | luanti.example.org:30000
+        kurs | Kursserver | luanti.example.org:30001 | ohne-registrierung
+        haus | Im selben Netz | luanti:30000 | intern
+```
+
+Das sind: Kennung (kleine Buchstaben, Ziffern, Striche), Name für die Lehrkraft, Adresse (ohne Port gilt 30000) und auf Wunsch, mit Komma getrennt:
+
+| Zusatz | Wirkung |
+|---|---|
+| `ohne-registrierung` | Niemand legt dort ein Konto an, auch wenn der Luanti-Server es anbietet |
+| `intern` | Die Adresse darf im eigenen Netz oder auf demselben Rechner liegen. Ohne den Zusatz geht dorthin nichts hinaus, auch wenn sich der Namenseintrag ändert |
+| `sperre-hinaus=0x3b+0x3c` | sperrt zusätzliche Pakettypen vom Browser, hier Eingaben in Fenstern |
+| `sperre-herein=0x2c` | dasselbe für Pakete des Luanti-Servers |
+
+Die Regel lässt sich so nur verschärfen. Ein Tippfehler oder ein Typ, ohne den keine Anmeldung geht, beendet den Start mit einer Meldung. Alle Pakettypen und Grenzen stehen in [LUANTI.md](LUANTI.md).
+
+- **Netz:** Der Container braucht ausgehendes UDP zu diesen Adressen und Namensauflösung. Von außen muss dafür nichts geöffnet werden.
+- **Last:** Beim ersten Beitreten lädt jede Person alle Medien des Luanti-Servers durch den Treffpunkt, bei großen Spielen 50 MB und mehr. Danach liegen sie im Browser. Beim Spielen sind es wenige KB je Sekunde.
+- **Beim Luanti-Server** kommen alle von der Adresse des Treffpunkts. Ein Limit für Konten je Adresse muss dort aus sein. Ein Medienserver (`remote_media`) stört nicht, wird aber nicht benutzt.
+- **Freigeben heißt vertrauen:** Bilder, Modelle und Texte des Luanti-Servers sehen die Kinder ungeprüft.
+
 ## Sichern
 
 Wichtig ist nur `/daten/gruppen.json`. Darin stehen Kennungen und öffentliche Schlüssel der Gruppen. Geht sie verloren, öffnet die
@@ -85,5 +113,5 @@ Von Version 1 bleibt `treffpunkt.db` unbenutzt liegen. Räume und Konten daraus 
 ## Datenschutz
 
 Auf dem Server liegen keine Namen und keine Inhalte der Gruppen. Er verarbeitet IP-Adressen und zufällige Kennungen der gerade Verbundenen, Größe und
-Zeitpunkt der Pakete, alles nur im Arbeitsspeicher. Die Daten der Klasse liegen verschlüsselt auf den Geräten aller Mitglieder. Vor dem
+Zeitpunkt der Pakete, alles nur im Arbeitsspeicher. Spielt eine Gruppe auf einem Luanti-Server, liest er deren Spielpakete und die Benutzernamen dort, um sie zu filtern. Gespeichert werden davon nur Prüfsummen der Benutzernamen. Die Daten der Klasse liegen verschlüsselt auf den Geräten aller Mitglieder. Vor dem
 Einsatz mit Schulleitung und Datenschutzbeauftragten klären.

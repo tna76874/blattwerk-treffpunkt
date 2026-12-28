@@ -46,6 +46,27 @@ func (k *rohr) antwort(t *testing.T, was string) meldung {
 	}
 }
 
+func TestLuantiServerStumm(t *testing.T) {
+	r, _ := aufbau(t)
+	w, a := schluessel(1), schluessel(2)
+	g, _ := r.Auf("lehrer", pub(w), zeichne(w, "auf", domain))
+	chef, _, nonce := rein(t, r, w, a, g, anna)
+	c, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}) // hört zu und sagt nichts
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	r.Spiele(luanti.Neu([]luanti.Ziel{{Id: "bau", Name: "Bauwelt", Adresse: c.LocalAddr().String(), Intern: true}}))
+	ein := `{"server":"bau","an":true}`
+	chef.sag(map[string]any{"t": "luanti", "was": "setze", "inhalt": ein, "zeichen": zeichne(w, "luanti", domain, nonce, g, "setze", ein)})
+	chef.antwort(t, "setze")
+	chef.sag(map[string]any{"t": "luanti", "was": "auf", "frage": "1"})
+	time.Sleep(time.Second) // die Probe dauert so lange wie hoer wartet
+	if m := chef.antwort(t, "auf"); m.Ok || m.F != luanti.ErrStumm.Error() {
+		t.Error(m)
+	}
+}
+
 func TestLuantiServer(t *testing.T) {
 	r, datei := aufbau(t)
 	w, a, b := schluessel(1), schluessel(2), schluessel(3)
@@ -78,7 +99,7 @@ func TestLuantiServer(t *testing.T) {
 			t.Fatal("ohne Unterschrift eingeschaltet", m)
 		}
 	}
-	for _, was := range []string{"liste", "raus"} {
+	for _, was := range []string{"liste", "spielt", "raus"} {
 		kind.sag(map[string]any{"t": "luanti", "was": was, "ids": []string{ben}})
 		if m := kind.antwort(t, was); m.Ok {
 			t.Error(was, "ohne Unterschrift")
@@ -106,6 +127,10 @@ func TestLuantiServer(t *testing.T) {
 	}
 	chef.sag(map[string]any{"t": "luanti", "was": "liste", "zeichen": unter(nonce, "liste")})
 	if x := chef.antwort(t, "liste"); !strings.Contains(string(x.D), ben) || !strings.Contains(string(x.D), `"name":"Bauwelt","offen":true`) || strings.Contains(string(x.D), "127.0.0.1") {
+		t.Error(string(x.D))
+	}
+	chef.sag(map[string]any{"t": "luanti", "was": "spielt", "zeichen": unter(nonce, "spielt")})
+	if x := chef.antwort(t, "spielt"); string(x.D) != `{"spielt":["`+ben+`"]}` {
 		t.Error(string(x.D))
 	}
 	chef.sag(map[string]any{"t": "luanti", "was": "raus", "ids": []string{ben}, "zeichen": unter(nonce, "raus", ben)})

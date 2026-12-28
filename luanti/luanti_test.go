@@ -254,7 +254,7 @@ func TestAnmelden(t *testing.T) {
 	geht(t, hin(f, initSatz("spieler-1")), "INIT", true)
 	geht(t, hin(f, initSatz("eigenes")), "Name gewechselt", false)
 	geht(t, her(f, ja), "angenommen ohne Anmeldung", false)
-	if v := verfahren(f, 4|1); v != 4 {
+	if v := verfahren(f, 4|8|64); v != 4 {
 		t.Error("Verfahren", v)
 	}
 	geht(t, her(f, hallo(4)), "zweites HELLO", false)
@@ -285,7 +285,7 @@ func TestAnmeldenMitPasswort(t *testing.T) {
 		t.Error("Wer ein Konto hat, legt keins an:", v)
 	}
 	geht(t, hin(f, erstes), "anlegen trotz Konto", false)
-	geht(t, hin(f, nachricht{1, true, satz(tsSRPA, kurz("A"), []byte{0})}), "alter Hash", false)
+	geht(t, hin(f, nachricht{1, true, satz(tsSRPA, kurz("A"), []byte{0})}), "altes Verfahren, das niemand angeboten hat", false)
 	geht(t, hin(f, srpA), "A", true)
 	geht(t, her(f, ja), "zu früh angenommen", false)
 	geht(t, her(f, nachricht{0, true, satz(tcSRPSB, kurz("s"), kurz("B"))}), "B", true)
@@ -293,12 +293,27 @@ func TestAnmeldenMitPasswort(t *testing.T) {
 	geht(t, her(f, ja), "angenommen", true)
 }
 
+// Konten, die der Betreiber mit /setpassword angelegt hat.
+func TestAltesKonto(t *testing.T) {
+	alt := nachricht{1, true, satz(tsSRPA, kurz("A"), []byte{0})}
+	f := neuerFilter(Regel{}, darf("a"), false)
+	hin(f, initSatz("a"))
+	if v := verfahren(f, 1|4); v != 1 {
+		t.Error("Verfahren", v)
+	}
+	geht(t, hin(f, erstes), "anlegen trotz Konto", false)
+	geht(t, hin(f, srpA), "nicht angeboten", false)
+	geht(t, hin(f, nachricht{1, true, satz(tsSRPA, kurz("A"), []byte{2})}), "unbekannt", false)
+	geht(t, hin(f, alt), "A", true)
+	geht(t, hin(f, alt), "noch einmal", false)
+}
+
 func TestKeinKonto(t *testing.T) {
 	for name, x := range map[string]struct {
 		r    Regel
 		name string
 		v    uint32
-	}{"nur alt": {Regel{}, "a", 1}, "Registrierung gesperrt": {Regel{OhneRegistrierung: true}, "a", 4}, "selbst eingetippt": {Regel{}, "eigenes", 4}} {
+	}{"nur Unbekanntes": {Regel{}, "a", 8}, "Registrierung gesperrt": {Regel{OhneRegistrierung: true}, "a", 4}, "selbst eingetippt": {Regel{}, "eigenes", 4}} {
 		f := neuerFilter(x.r, darf("a"), false)
 		geht(t, hin(f, initSatz(x.name)), name, true)
 		if verfahren(f, x.v) != 0 || f.nein == nil || f.nein.Code != CodeKeinKonto {

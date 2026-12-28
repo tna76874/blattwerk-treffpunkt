@@ -106,7 +106,8 @@ type filter struct {
 	befehle  bool                               // Leitung
 	stand    stand
 	name     string
-	neu      bool // Das Konto darf angelegt werden und der Server hat es angeboten.
+	geht     uint32 // Verfahren, die der Server angeboten hat
+	neu      bool   // Das Konto darf angelegt werden und der Server hat es angeboten.
 	hallo    bool
 	schritte map[uint16]bool // Schritte der Anmeldung, jeder nur einmal
 	befehl   time.Time       // letzter Befehl der Leitung
@@ -166,7 +167,10 @@ func (f *filter) hinaus(n nachricht, jetzt time.Time) (nachricht, bool) {
 		ok = f.hallo && f.neu && len(salz) > 0 && len(pruef) > 0 && l.byte() == 0 && l.leer() && !f.schritte[tsSRPA] && f.einmal(t)
 	case tsSRPA:
 		a := l.kurz()
-		ok = f.hallo && len(a) > 0 && l.byte() == 1 && l.leer() && !f.schritte[tsErstesSRP] && f.einmal(t) // 0 wäre der alte Hash
+		// 0: Das Konto stammt von /setpassword oder aus alter Zeit. Auch dann läuft SRP, nur rechnet der Browser vorher mit einem alten Hash.
+		// Weder er noch das Passwort gehen je hinaus, unterwegs ist nur A.
+		v := map[byte]uint32{0: verfahrenAlt, 1: verfahrenSRP}[l.byte()]
+		ok = f.hallo && len(a) > 0 && f.geht&v != 0 && l.leer() && !f.schritte[tsErstesSRP] && f.einmal(t)
 	case tsSRPM:
 		m := l.kurz()
 		ok = f.schritte[tsSRPA] && len(m) > 0 && l.leer() && f.einmal(t)
@@ -212,13 +216,15 @@ func (f *filter) herein(n nachricht, jetzt time.Time) (nachricht, bool) {
 		}
 		v := binary.BigEndian.Uint32(l.b[5:])
 		f.neu = f.neu && !f.regel.OhneRegistrierung && v&verfahrenNeu != 0
-		v &= verfahrenSRP | verfahrenNeu
-		if v&verfahrenSRP != 0 {
-			f.neu = false
+		v &= verfahrenAlt | verfahrenSRP | verfahrenNeu
+		if v&verfahrenSRP != 0 { // das bessere, wenn es eines gibt
+			v = verfahrenSRP
+		} else if v&verfahrenAlt != 0 {
+			v = verfahrenAlt
+		} else if !f.neu {
+			v = 0
 		}
-		if !f.neu {
-			v &= verfahrenSRP
-		}
+		f.neu, f.geht = v == verfahrenNeu, v
 		if f.hallo = true; v == 0 { // Es gibt keinen Weg hinein. Das soll der Mensch erfahren und nicht der Zeitablauf.
 			f.nein = &Ablehnung{CodeKeinKonto, ""}
 			return f.wirf(false, t)

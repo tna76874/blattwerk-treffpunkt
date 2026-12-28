@@ -30,6 +30,9 @@ services:
       # Arbeitsblätter, Sammelbände und Lösungen für angemeldete Lehrkräfte, siehe docs/SERVER.md. Dazu unten die Zeile bei volumes einschalten.
       # TREFF_MATERIAL: /material.json
       # TREFF_MATERIAL_FUER: ${TREFF_MATERIAL_FUER:-}
+      # Luanti-Server, auf denen Gruppen spielen dürfen, siehe docs/SERVER.md. Je Zeile: kennung | Name | rechner:port | Zusätze
+      # TREFF_LUANTI: |
+      #   bau | Bauserver der Schule | luanti.example.org:30000 | ohne-registrierung
     volumes:
       - daten:/daten
       # - ./material.json:/material.json:ro

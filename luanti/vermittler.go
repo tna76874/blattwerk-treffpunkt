@@ -153,7 +153,7 @@ func (v *Vermittler) Oeffne(ctx context.Context, id string, a Auftrag) (*Sitzung
 	ende := a.Ende
 	a.Ende = func(e Ende) {
 		weg()
-		if e.Grund == GrundAusfall || e.Grund == GrundStumm { // Die Antwort von vorhin gilt nicht mehr
+		if e.Grund == GrundAusfall || e.Grund == GrundStumm || e.Nein != nil && (e.Nein.Code == 11 || e.Nein.Code == 12) { // Die Antwort von vorhin gilt nicht mehr
 			v.mu.Lock()
 			delete(v.probe, id)
 			v.mu.Unlock()
