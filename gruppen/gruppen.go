@@ -6,7 +6,7 @@
 // Teils. Wer hereinwill, zeigt einen Pass (Unterschrift der Lehrkraft unter Kennung und Schlüssel des Mitglieds) und beweist,
 // dass er den Schlüssel hat. So muss der Server niemanden kennen, und die Lehrkraft muss dafür nicht verbunden sein.
 // Auf der Platte steht je Gruppe nur: Kennung, öffentlicher Schlüssel, Hash der Lehrkraft, Zeit, gesperrte Kennungen,
-// ein paar versiegelte Zettel mit Nummer (marke.go), und nach dem Löschen nur noch die Kennung mit dem Vermerk „gelöscht“, damit auch später Verbundene ihre Daten löschen.
+// ein paar versiegelte Zettel mit Nummer (marke.go), welcher Luanti-Server gilt (luanti.go), und nach dem Löschen nur noch die Kennung mit dem Vermerk „gelöscht“, damit auch später Verbundene ihre Daten löschen.
 package gruppen
 
 import (
@@ -22,6 +22,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/tna76874/blattwerk-treffpunkt/luanti"
 )
 
 const (
@@ -43,7 +45,10 @@ type gruppe struct {
 	Gesperrt  []string          `json:"gesperrt,omitempty"`
 	Geloescht int64             `json:"geloescht,omitempty"`
 	Marken    map[string]*marke `json:"marken,omitempty"` // versiegelte Zettel, siehe marke.go
+	Spiel     *spiel            `json:"spiel,omitempty"`  // Luanti-Server, siehe luanti.go
 	da        map[int64]*leitung
+	spieler   map[string]*spieler
+	anlaeufe  map[string][]time.Time
 }
 
 // Server hält alle Gruppen. Sein Name steht in jeder Unterschrift: Was für einen gilt, lässt sich bei keinem anderen einlösen.
@@ -57,6 +62,7 @@ type Server struct {
 	tueren map[string]*leitung
 	nr     int64
 	Jetzt  func() time.Time
+	luanti *luanti.Vermittler
 }
 
 func Oeffne(datei, name string) (*Server, error) {
@@ -201,6 +207,7 @@ func (s *Server) loesche(g *gruppe) error {
 	if err := s.sichere(neu); err != nil {
 		return err
 	}
+	s.trenneSpieler(g, func(*spieler) bool { return true })
 	for _, l := range g.da {
 		l.gruppe = nil
 		l.sag(meldung{T: "geloescht"})
@@ -246,6 +253,8 @@ type meldung struct {
 	Marke string          `json:"marke,omitempty"`
 	Frage string          `json:"frage,omitempty"`
 	Ok    bool            `json:"ok,omitempty"`
+	Was   string          `json:"was,omitempty"`
+	P     []string        `json:"p,omitempty"`
 }
 type wer struct {
 	Nr int64  `json:"nr"`
@@ -267,6 +276,9 @@ type eingang struct {
 	Frage   string          `json:"frage"` // kommt in der Antwort zurück
 	Halt    bool            `json:"halt"`
 	Frei    bool            `json:"frei"`
+	Was     string          `json:"was"`
+	Inhalt  string          `json:"inhalt"`
+	P       [][]byte        `json:"p"`
 }
 
 type leitung struct {
@@ -465,6 +477,8 @@ func (s *Server) nimm(l *leitung, nonce string, e eingang) error {
 			return errors.New("Unbrauchbare Marke")
 		}
 		return s.setzeMarke(l, nonce, e)
+	case "luanti":
+		return s.spielt(l, nonce, e)
 	case "sperre": // die ganze Liste, unterschrieben mit dem Schlüssel der Gruppe
 		if len(e.Ids) > maxGesperrt || !s.stimmt(g.Pub, e.Zeichen, "sperre", append([]string{s.name, nonce, g.Id}, e.Ids...)...) {
 			return errors.New("Das darf nur die Leitung")
@@ -508,6 +522,7 @@ func (s *Server) weg(l *leitung) {
 	}
 	if g := l.gruppe; g != nil {
 		delete(g.da, l.nr)
+		s.trenneSpieler(g, func(p *spieler) bool { return p.l == l })
 		for _, x := range g.da {
 			x.sag(meldung{T: "geht", Nr: l.nr})
 		}
@@ -519,6 +534,7 @@ func (s *Server) Ende() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, g := range s.alle {
+		s.trenneSpieler(g, func(*spieler) bool { return true })
 		for _, l := range g.da {
 			l.schluss()
 		}

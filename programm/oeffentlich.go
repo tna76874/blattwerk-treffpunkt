@@ -27,6 +27,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/tna76874/blattwerk-treffpunkt/gruppen"
+	"github.com/tna76874/blattwerk-treffpunkt/luanti"
 )
 
 const (
@@ -442,6 +443,18 @@ func starteOeffentlich(domain string) {
 	if err != nil {
 		ende(err)
 	}
+	ziele, err := luanti.LiesZiele(wert("TREFF_LUANTI"))
+	if err != nil {
+		ende("TREFF_LUANTI:", err)
+	}
+	for _, z := range ziele {
+		wo := ""
+		if z.Intern {
+			wo = ", darf im eigenen Netz liegen"
+		}
+		fmt.Println("Luanti-Server freigegeben:", z.Name, "("+z.Adresse+wo+")")
+	}
+	g.Spiele(luanti.Neu(ziele))
 	s := neuOeffentlich(g, seiten, wer)
 	s.aufsicht = liste(wert("TREFF_AUFSICHT"))
 	if slices.Contains(s.aufsicht, "*") {

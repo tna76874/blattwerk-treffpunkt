@@ -127,3 +127,39 @@ func TestFenster(t *testing.T) {
 		t.Error("das Fenster schließt mit dem Programm", err)
 	}
 }
+
+func TestLuantiFreigeben(t *testing.T) {
+	h := frisch(t)
+	gefragt, ja := "", false
+	h.frage = func(_ context.Context, x string) (bool, error) { gefragt = x; return ja, nil }
+	tu := func(pfad, d string, code int) string {
+		t.Helper()
+		c, b := ruf(h, "POST", pfad, seite, "application/json", d)
+		if c != code {
+			t.Fatal(pfad, c, b)
+		}
+		return b
+	}
+	neu := `{"name":"Bauwelt\nmit <b>","adresse":"luanti.example.org"}`
+	if c, _ := ruf(h, "POST", "/luanti/frei", seite, "text/plain", neu); c != 405 || gefragt != "" {
+		t.Error("ohne Vorabfrage")
+	}
+	tu("/luanti/frei", `{"adresse":"http://x/"}`, 400)
+	if tu("/luanti/frei", neu, 400); !strings.Contains(gefragt, "Name: Bauweltmit b\nAdresse: luanti.example.org:30000") {
+		t.Error(gefragt)
+	}
+	if b := tu("/luanti/liste", "{}", 200); strings.TrimSpace(b) != "[]" {
+		t.Error("ohne Ja freigegeben", b)
+	}
+	ja = true
+	if b := tu("/luanti/frei", neu, 200); !strings.Contains(b, "Bauwelt") || strings.Contains(b, "example.org") {
+		t.Error(b)
+	}
+	z := neuLokal(h.ordner, "0").luanti.Ziele()
+	if len(z) != 1 || z[0].Adresse != "luanti.example.org:30000" || !z[0].Intern {
+		t.Fatal("nach dem Neustart", z)
+	}
+	if b := tu("/luanti/weg", `{"id":"`+z[0].Id+`"}`, 200); strings.TrimSpace(b) != "[]" {
+		t.Error(b)
+	}
+}

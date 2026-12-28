@@ -16,6 +16,7 @@ import (
 	"github.com/tna76874/blattwerk-treffpunkt/direkt"
 	"github.com/tna76874/blattwerk-treffpunkt/gruppen"
 	"github.com/tna76874/blattwerk-treffpunkt/internet"
+	"github.com/tna76874/blattwerk-treffpunkt/luanti"
 )
 
 // lokal ist derselbe Server im Schulnetz. Browser kommen über WebRTC, weil eine https-Seite dort nichts anderes ansprechen darf.
@@ -32,6 +33,9 @@ type lokal struct {
 	mu      sync.Mutex
 	gruppen *gruppen.Server
 	netz    *direkt.Host
+	luanti  *luanti.Vermittler // freigegebene Luanti-Server, siehe freigabe.go
+	fragt   sync.Mutex
+	frage   func(ctx context.Context, text string) (bool, error)
 }
 
 type zustand struct {
@@ -42,17 +46,20 @@ type zustand struct {
 	Server    string             `json:"server"` // Fingerabdruck, leer: noch nicht gestartet
 	Adressen  []direkt.Anschluss `json:"adressen"`
 	Port      string             `json:"port"`
+	Luanti    bool               `json:"luanti"` // kann auf Luanti-Server weiterleiten
 }
 
 func neuLokal(ordner, udp string) *lokal {
 	lauf, beende := context.WithCancel(context.Background())
-	return &lokal{lauf: lauf, beende: beende, wege: internet.Neu(filepath.Join(ordner, "internet.json")), ordner: ordner, udp: udp}
+	h := &lokal{lauf: lauf, beende: beende, wege: internet.Neu(filepath.Join(ordner, "internet.json")), ordner: ordner, udp: udp, frage: frageNach}
+	h.luanti = luanti.Neu(h.ladeZiele())
+	return h
 }
 
 func (h *lokal) datei() string { return filepath.Join(h.ordner, "gruppen.json") }
 
 func (h *lokal) zustand() zustand {
-	z := zustand{Zustand: h.wege.Zustand(), Name: "blattwerk-treffpunkt", Version: Version, Protokoll: Protokoll, Adressen: direkt.Adressen(), Port: h.udp}
+	z := zustand{Zustand: h.wege.Zustand(), Name: "blattwerk-treffpunkt", Version: Version, Protokoll: Protokoll, Adressen: direkt.Adressen(), Port: h.udp, Luanti: true}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.gruppen != nil {
@@ -98,6 +105,7 @@ func (h *lokal) starte() error {
 	if err != nil {
 		return gruppen.Nein("Der Anschluss " + h.udp + " ist belegt. Läuft der Server schon einmal?")
 	}
+	g.Spiele(h.luanti)
 	h.gruppen, h.netz = g, n
 	return nil
 }
@@ -154,6 +162,12 @@ func (h *lokal) ServeHTTP(r http.ResponseWriter, q *http.Request) {
 			h.schliesse()
 		}
 		gib(r, h.zustand())
+		return
+	}
+	if strings.HasPrefix(q.URL.Path, "/luanti/") {
+		if nurJSON(r, q) {
+			h.freigaben(r, q)
+		}
 		return
 	}
 	if strings.HasPrefix(q.URL.Path, "/gruppen/") {
