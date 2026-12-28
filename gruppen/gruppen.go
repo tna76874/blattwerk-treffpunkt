@@ -46,6 +46,7 @@ type gruppe struct {
 	Geloescht int64             `json:"geloescht,omitempty"`
 	Marken    map[string]*marke `json:"marken,omitempty"` // versiegelte Zettel, siehe marke.go
 	Spiel     *spiel            `json:"spiel,omitempty"`  // Luanti-Server, siehe luanti.go
+	Heute     map[string]*heute `json:"heute,omitempty"`  // Kennung → Spielzeit, siehe zeiten.go
 	da        map[int64]*leitung
 	spieler   map[string]*spieler
 	anlaeufe  map[string][]time.Time
@@ -54,15 +55,16 @@ type gruppe struct {
 // Server hält alle Gruppen. Sein Name steht in jeder Unterschrift: Was für einen gilt, lässt sich bei keinem anderen einlösen.
 // Im Internet ist er die Domain, im Schulnetz der Fingerabdruck des Ausweises (Paket direkt).
 type Server struct {
-	mu     sync.Mutex
-	datei  string
-	name   string
-	salz   []byte
-	alle   map[string]*gruppe
-	tueren map[string]*leitung
-	nr     int64
-	Jetzt  func() time.Time
-	luanti *luanti.Vermittler
+	mu      sync.Mutex
+	datei   string
+	name    string
+	salz    []byte
+	alle    map[string]*gruppe
+	tueren  map[string]*leitung
+	nr      int64
+	Jetzt   func() time.Time
+	luanti  *luanti.Vermittler
+	zeitNeu bool // Zähler, die noch nicht in der Datei stehen
 }
 
 func Oeffne(datei, name string) (*Server, error) {
@@ -531,6 +533,7 @@ func (s *Server) weg(l *leitung) {
 
 // Ende trennt alle.
 func (s *Server) Ende() {
+	s.SichereZeiten()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, g := range s.alle {

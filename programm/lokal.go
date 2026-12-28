@@ -33,6 +33,7 @@ type lokal struct {
 	mu      sync.Mutex
 	gruppen *gruppen.Server
 	netz    *direkt.Host
+	takt    chan struct{}      // zählt die Spielzeit, solange der Treffpunkt offen ist
 	luanti  *luanti.Vermittler // freigegebene Luanti-Server, siehe freigabe.go
 	fragt   sync.Mutex
 	frage   func(ctx context.Context, text string) (bool, error)
@@ -106,7 +107,8 @@ func (h *lokal) starte() error {
 		return gruppen.Nein("Der Anschluss " + h.udp + " ist belegt. Läuft der Server schon einmal?")
 	}
 	g.Spiele(h.luanti)
-	h.gruppen, h.netz = g, n
+	h.gruppen, h.netz, h.takt = g, n, make(chan struct{})
+	go g.Zeittakt(h.takt)
 	return nil
 }
 
@@ -123,6 +125,7 @@ func (h *lokal) schliesse() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.gruppen != nil {
+		close(h.takt)
 		h.gruppen.Ende()
 		h.netz.Schliesse()
 		h.gruppen, h.netz = nil, nil

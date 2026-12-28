@@ -455,6 +455,7 @@ func starteOeffentlich(domain string) {
 		fmt.Println("Luanti-Server freigegeben:", z.Name, "("+z.Adresse+wo+")")
 	}
 	g.Spiele(luanti.Neu(ziele))
+	go g.Zeittakt(ctx.Done())
 	s := neuOeffentlich(g, seiten, wer)
 	s.aufsicht = liste(wert("TREFF_AUFSICHT"))
 	if slices.Contains(s.aufsicht, "*") {

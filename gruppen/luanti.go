@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tna76874/blattwerk-treffpunkt/luanti"
@@ -23,6 +24,7 @@ type spiel struct {
 	An     bool             `json:"an"`
 	Weg    map[string]int64 `json:"weg,omitempty"` // Kennung → gesperrt bis, 0: bis auf Weiteres
 	Konten map[string]konto `json:"konten,omitempty"`
+	Zeiten *zeiten          `json:"zeiten,omitempty"` // siehe zeiten.go
 }
 type konto struct {
 	Name string `json:"name"` // in der Datei ein Hash
@@ -37,6 +39,9 @@ type spieler struct {
 	konto   konto
 	sitzung *luanti.Sitzung
 	zu      bool
+	chef    bool
+	bruch   time.Duration // gespielt, aber noch keine ganze Sekunde
+	stufe   int           // welchen Hinweis auf das Ende es schon gab
 }
 
 const (
@@ -46,6 +51,7 @@ const (
 	maxStuecke    = 400
 	freierStau    = 1_500_000
 	maxInhalt     = 400_000
+	fuerLeitung   = "Leitung-" // so beginnen die Konten der Leitung; auf eigenen Luanti-Servern hängen daran Rechte
 	keinLuanti    = "Dieser Treffpunkt kennt keinen Luanti-Server"
 	nurLeitung    = "Das darf nur die Leitung"
 	ausgeschaltet = "Der Luanti-Server ist gerade nicht eingeschaltet"
@@ -114,6 +120,9 @@ func (s *Server) spielt(l *leitung, nonce string, e eingang) error {
 		if neu.An && !v.Kennt(neu.Server) {
 			return nein(luanti.ErrUnbekannt.Error())
 		}
+		if err := neu.Zeiten.ok(); err != nil {
+			return nein(err.Error())
+		}
 		for id, k := range neu.Konten {
 			if !luanti.Name(k.Name) || len(id) > 40 {
 				return nein("Ein Benutzername ist unbrauchbar")
@@ -132,7 +141,33 @@ func (s *Server) spielt(l *leitung, nonce string, e eingang) error {
 		s.trenneSpieler(g, func(p *spieler) bool {
 			return !neu.An || p.server != neu.Server || neu.gesperrt(p.l.id, s.Jetzt()) || neu.Konten[p.l.id] != p.konto
 		})
-		l.sag(meldung{T: "luanti", Was: e.Was, Frage: e.Frage, Ok: true})
+		d, _ := json.Marshal(map[string]any{"zeiten": true}) // ältere Server können das nicht und schweigen dazu
+		l.sag(meldung{T: "luanti", Was: e.Was, Frage: e.Frage, Ok: true, D: d})
+	case "zeit": // Wie steht es bei mir? Nr: so viele Aufgaben habe ich heute gelöst
+		if g.Spiel == nil {
+			return nein(ausgeschaltet)
+		}
+		h := g.tag(l.id, s.Jetzt())
+		if n := int(min(max(e.Nr, 0), maxAufgaben)); n > h.Aufgaben {
+			h.melde(n, s.Jetzt())
+			s.zeitNeu = true
+		}
+		d, _ := json.Marshal(g.Spiel.Zeiten.steht(l.id, *h, s.Jetzt()))
+		l.sag(meldung{T: "luanti", Was: e.Was, Frage: e.Frage, Ok: true, D: d})
+	case "zeiten": // für die Leitung: alle, die heute gespielt oder geübt haben
+		if !chef() {
+			return nein(nurLeitung)
+		}
+		wer := map[string]auskunft{}
+		if g.Spiel != nil {
+			for id := range g.Heute {
+				if h := g.tag(id, s.Jetzt()); h.Sekunden > 0 || h.Aufgaben > 0 {
+					wer[id] = g.Spiel.Zeiten.steht(id, *h, s.Jetzt())
+				}
+			}
+		}
+		d, _ := json.Marshal(wer)
+		l.sag(meldung{T: "luanti", Was: e.Was, Frage: e.Frage, Ok: true, D: d})
 	case "raus": // einmal trennen, niemand genannt heißt alle
 		if len(e.Ids) > maxGesperrt || !chef(e.Ids...) {
 			return nein(nurLeitung)
@@ -159,7 +194,7 @@ func (g *gruppe) spielende() []string {
 }
 
 func (a *spiel) gleich(b *spiel) bool {
-	return a != nil && a.Server == b.Server && a.An == b.An && maps.Equal(a.Weg, b.Weg) && maps.Equal(a.Konten, b.Konten)
+	return a != nil && a.Server == b.Server && a.An == b.An && maps.Equal(a.Weg, b.Weg) && maps.Equal(a.Konten, b.Konten) && a.Zeiten.gleich(b.Zeiten)
 }
 
 func (a *spiel) gesperrt(id string, jetzt time.Time) bool {
@@ -177,6 +212,13 @@ func (s *Server) oeffneSpiel(l *leitung, e eingang, chef bool, nein func(string)
 		return nein("Du bist hier gerade gesperrt")
 	}
 	j := s.Jetzt()
+	if sp.Zeiten != nil && !chef {
+		if a := sp.Zeiten.steht(id, *g.tag(id, j), j); a.Rest == 0 {
+			d, _ := json.Marshal(a)
+			l.sag(meldung{T: "luanti", Was: e.Was, Frage: e.Frage, F: "Gerade ist keine Spielzeit", D: d})
+			return nil
+		}
+	}
 	if g.anlaeufe == nil {
 		g.anlaeufe = map[string][]time.Time{}
 	}
@@ -190,7 +232,7 @@ func (s *Server) oeffneSpiel(l *leitung, e eingang, chef bool, nein func(string)
 	}
 	s.trenneSpieler(g, func(p *spieler) bool { return p.l.id == id }) // ein Gerät je Person, das neueste zählt
 	s.nr++
-	p := &spieler{nr: s.nr, l: l, server: sp.Server, konto: sp.Konten[id]}
+	p := &spieler{nr: s.nr, l: l, server: sp.Server, konto: sp.Konten[id], chef: chef}
 	if g.spieler == nil {
 		g.spieler = map[string]*spieler{}
 	}
@@ -205,7 +247,7 @@ func (s *Server) oeffneSpiel(l *leitung, e eingang, chef bool, nein func(string)
 		Befehle: chef,
 		Konto: func(name string) (bool, bool) { // selbst eingetippte Namen gehen auch, aber nur zum Anmelden
 			h := s.kontoHash(g, p.server, name)
-			return !andere[h], h == p.konto.Name && p.konto.Neu
+			return !andere[h] && darfHeissen(name, chef), h == p.konto.Name && p.konto.Neu
 		},
 		Frei: func() bool { return l.stau.Load() < freierStau },
 		Raus: func(b [][]byte) {
@@ -250,6 +292,10 @@ func (s *Server) oeffneSpiel(l *leitung, e eingang, chef bool, nein func(string)
 		l.sag(meldung{T: "luanti", Was: "auf", Frage: e.Frage, Ok: true, Nr: p.nr})
 	}(s.luanti)
 	return nil
+}
+
+func darfHeissen(name string, chef bool) bool {
+	return chef || len(name) < len(fuerLeitung) || !strings.EqualFold(name[:len(fuerLeitung)], fuerLeitung)
 }
 
 // trenneSpieler beendet Sitzungen. Das Schloss ist zu.

@@ -95,6 +95,8 @@ Das sind: Kennung (kleine Buchstaben, Ziffern, Striche), Name für die Lehrkraft
 | `sperre-hinaus=0x3b+0x3c` | sperrt zusätzliche Pakettypen vom Browser, hier Eingaben in Fenstern |
 | `sperre-herein=0x2c` | dasselbe für Pakete des Luanti-Servers |
 
+**Eigener Luanti-Server:** Ein fertiges Beispiel, in dem ihn nur der Treffpunkt erreicht und alle ohne Passwort hineinkommen, liegt bei Blattwerk in [`docs/compose`](https://github.com/tna76874/blattwerk/blob/main/docs/DOCKER.md#mit-eigenem-luanti-server).
+
 Die Regel lässt sich so nur verschärfen. Ein Tippfehler oder ein Typ, ohne den keine Anmeldung geht, beendet den Start mit einer Meldung. Alle Pakettypen und Grenzen stehen in [LUANTI.md](LUANTI.md).
 
 - **Netz:** Der Container braucht ausgehendes UDP zu diesen Adressen und Namensauflösung. Von außen muss dafür nichts geöffnet werden.

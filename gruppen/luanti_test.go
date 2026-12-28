@@ -178,3 +178,16 @@ func TestLuantiServer(t *testing.T) {
 		t.Error("Freigabe weg, Sitzung nicht")
 	}
 }
+
+func TestNurDieLeitungHeisstLeitung(t *testing.T) {
+	for _, n := range []string{"Leitung-", "Leitung-ab3", "leitung-ab3", "LEITUNG-x"} {
+		if darfHeissen(n, false) || !darfHeissen(n, true) {
+			t.Error(n)
+		}
+	}
+	for _, n := range []string{"Otter-ab3", "Leitung", "Leitungen", "x"} {
+		if !darfHeissen(n, false) {
+			t.Error(n)
+		}
+	}
+}
