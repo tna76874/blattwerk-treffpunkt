@@ -92,15 +92,17 @@ func (s *Server) spielt(l *leitung, nonce string, e eingang) error {
 		if !chef() {
 			return nein(nurLeitung)
 		}
-		ids := []string{}
-		for id := range g.spieler {
-			ids = append(ids, id)
-		}
-		slices.Sort(ids)
+		ids := g.spielende()
 		go func() { // dauert, wenn einer nicht antwortet
 			d, _ := json.Marshal(map[string]any{"server": v.Erreichbar(), "spielt": ids})
 			l.sag(meldung{T: "luanti", Was: e.Was, Frage: e.Frage, Ok: true, D: d})
 		}()
+	case "spielt": // wer gerade spielt, ohne die Server zu fragen
+		if !chef() {
+			return nein(nurLeitung)
+		}
+		d, _ := json.Marshal(map[string]any{"spielt": g.spielende()})
+		l.sag(meldung{T: "luanti", Was: e.Was, Frage: e.Frage, Ok: true, D: d})
 	case "setze":
 		if len(e.Inhalt) > maxInhalt || !chef(e.Inhalt) {
 			return nein(nurLeitung)
@@ -145,6 +147,15 @@ func (s *Server) spielt(l *leitung, nonce string, e eingang) error {
 		return nein("Das kennt dieser Server nicht")
 	}
 	return nil
+}
+
+func (g *gruppe) spielende() []string {
+	l := make([]string, 0, len(g.spieler))
+	for id := range g.spieler {
+		l = append(l, id)
+	}
+	slices.Sort(l)
+	return l
 }
 
 func (a *spiel) gleich(b *spiel) bool {
@@ -217,8 +228,12 @@ func (s *Server) oeffneSpiel(l *leitung, e eingang, chef bool, nein func(string)
 			l.sag(m)
 		},
 	}
-	go func() { // Namen auflösen dauert
-		si, err := s.luanti.Oeffne(context.Background(), p.server, a)
+	go func(v *luanti.Vermittler) { // Nachsehen, ob er da ist, dauert
+		var si *luanti.Sitzung
+		err := luanti.ErrStumm
+		if v.Antwortet(p.server) {
+			si, err = v.Oeffne(context.Background(), p.server, a)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if err != nil {
@@ -233,7 +248,7 @@ func (s *Server) oeffneSpiel(l *leitung, e eingang, chef bool, nein func(string)
 			return
 		}
 		l.sag(meldung{T: "luanti", Was: "auf", Frage: e.Frage, Ok: true, Nr: p.nr})
-	}()
+	}(s.luanti)
 	return nil
 }
 

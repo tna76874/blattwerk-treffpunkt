@@ -40,6 +40,7 @@ var (
 	ErrUnbekannt = errors.New("Dieser Luanti-Server ist hier nicht freigegeben")
 	ErrVoll      = errors.New("Gerade spielen zu viele. Versuch es später noch einmal")
 	ErrAdresse   = errors.New("Der Luanti-Server ist gerade nicht erreichbar")
+	ErrStumm     = errors.New("Der Luanti-Server antwortet gerade nicht")
 )
 
 // Vermittler kennt die freigegebenen Server und alle Sitzungen.
@@ -150,7 +151,15 @@ func (v *Vermittler) Oeffne(ctx context.Context, id string, a Auftrag) (*Sitzung
 		return nil, ErrAdresse
 	}
 	ende := a.Ende
-	a.Ende = func(e Ende) { weg(); ende(e) }
+	a.Ende = func(e Ende) {
+		weg()
+		if e.Grund == GrundAusfall || e.Grund == GrundStumm { // Die Antwort von vorhin gilt nicht mehr
+			v.mu.Lock()
+			delete(v.probe, id)
+			v.mu.Unlock()
+		}
+		ende(e)
+	}
 	s, err := neueSitzung(ziel, z.Regel, a)
 	if err != nil {
 		weg()
@@ -182,20 +191,7 @@ func (v *Vermittler) Erreichbar() []Lage {
 	l := []Lage{}
 	var alle []*probe
 	for _, z := range v.Ziele() {
-		v.mu.Lock()
-		p := v.probe[z.Id]
-		if p == nil || time.Since(p.seit) > frische {
-			p = &probe{fertig: make(chan struct{}), seit: time.Now(), lage: Lage{Id: z.Id, Name: z.Name}}
-			v.probe[z.Id] = p
-			go func() {
-				defer close(p.fertig)
-				v.platz <- struct{}{}
-				defer func() { <-v.platz }()
-				p.da, p.lage.Offen, p.lage.Voll = v.frage(z)
-			}()
-		}
-		v.mu.Unlock()
-		alle = append(alle, p)
+		alle = append(alle, v.probiere(z))
 	}
 	for _, p := range alle {
 		<-p.fertig
@@ -204,6 +200,42 @@ func (v *Vermittler) Erreichbar() []Lage {
 		}
 	}
 	return l
+}
+
+// Antwortet sagt dasselbe für einen einzelnen Server.
+func (v *Vermittler) Antwortet(id string) bool {
+	z, da := v.ziel(id)
+	if !da {
+		return false
+	}
+	p := v.probiere(z)
+	<-p.fertig
+	return p.da
+}
+
+func (v *Vermittler) probiere(z Ziel) *probe {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if p := v.probe[z.Id]; p != nil {
+		alter := time.Since(p.seit)
+		select {
+		case <-p.fertig:
+			if alter < frische && (p.da || alter < probezeit+time.Second) { // Wer wiederkommt, soll nicht lange warten
+				return p
+			}
+		default:
+			return p
+		}
+	}
+	p := &probe{fertig: make(chan struct{}), seit: time.Now(), lage: Lage{Id: z.Id, Name: z.Name}}
+	v.probe[z.Id] = p
+	go func() {
+		defer close(p.fertig)
+		v.platz <- struct{}{}
+		defer func() { <-v.platz }()
+		p.da, p.lage.Offen, p.lage.Voll = v.frage(z)
+	}()
+	return p
 }
 
 // frage führt das Gespräch so weit, bis der Server sagt, wie man sich anmeldet, und verabschiedet sich dann.
