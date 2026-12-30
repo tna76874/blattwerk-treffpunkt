@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/zip"
-	"bufio"
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
@@ -13,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tna76874/blattwerk-treffpunkt/sammlung"
 )
 
 func legeAn(t *testing.T, inhalt string) string {
@@ -24,7 +25,7 @@ func legeAn(t *testing.T, inhalt string) string {
 }
 
 func blattJSON(pfad, pdf string) string {
-	b, _ := json.Marshal(eintrag{Pfad: pfad, Groesse: int64(len(pdf)), PDF: base64.StdEncoding.EncodeToString([]byte(pdf))})
+	b, _ := json.Marshal(sammlung.Eintrag{Pfad: pfad, Groesse: int64(len(pdf)), PDF: base64.StdEncoding.EncodeToString([]byte(pdf))})
 	return string(b)
 }
 
@@ -38,7 +39,8 @@ func TestMaterial(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.datei.Close()
-	s.material, s.leser = m, []string{"lehrkraft@schule.example"}
+	s.material.Store(m)
+	s.leser = []string{"lehrkraft@schule.example"}
 	ruf := func(weg, token, herkunft string, koerper any) (int, []byte, http.Header) {
 		methode, b := "GET", io.Reader(nil)
 		if koerper != nil {
@@ -129,7 +131,7 @@ func TestMaterial(t *testing.T) {
 	if x, _ := io.ReadAll(r); z.File[1].Name != blattA || string(x) != "%PDF-A" {
 		t.Error(z.File[1].Name, string(x))
 	}
-	s.material = nil // Server ohne Material, Anmeldung noch gültig
+	s.material.Store(nil) // Server ohne Material, Anmeldung noch gültig
 	if c, _, _ := ruf("/material", token, seite, nil); c != 403 {
 		t.Error(c)
 	}
@@ -152,18 +154,6 @@ func TestMaterialKaputt(t *testing.T) {
 			m.datei.Close()
 			t.Error(n)
 		}
-	}
-}
-
-func TestOhnePDFs(t *testing.T) {
-	gross := strings.Repeat("QUJD", 1000) // länger als der Puffer
-	ein := `{"a":"pdf","b\\":"x\\\"y","pdf" : "` + gross + `","c":{"pdf":"QQ==","pdfx":"bleibt"}}`
-	rest, s, err := ohnePDFs(bufio.NewReaderSize(strings.NewReader(ein), 16))
-	if err != nil || string(rest) != `{"a":"pdf","b\\":"x\\\"y","pdf" : "0","c":{"pdf":"1","pdfx":"bleibt"}}` || len(s) != 2 {
-		t.Fatal(err, string(rest), s)
-	}
-	if ein[s[0].ab:s[0].ab+s[0].laenge] != gross || ein[s[1].ab:s[1].ab+s[1].laenge] != "QQ==" {
-		t.Error("falsche Stelle", s)
 	}
 }
 

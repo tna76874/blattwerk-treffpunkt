@@ -5,7 +5,7 @@
 #
 # Benötigte Variablen (in .env): TREFF_HOST, TREFF_WEBSEITEN, TREFF_LEITUNG, OIDC_ISSUER, OIDC_CLIENT_ID
 # Optional: OIDC_CLIENT_SECRET, TREFF_IMAGE,
-#           TREFF_AUFSICHT, TRAEFIK_NETWORK, TRAEFIK_ENTRYPOINT_HTTP(S), TRAEFIK_CERTRESOLVER
+#           TREFF_AUFSICHT, TREFF_PFLEGE, TREFF_MATERIAL_FUER, TRAEFIK_NETWORK, TRAEFIK_ENTRYPOINT_HTTP(S), TRAEFIK_CERTRESOLVER
 
 name: treffpunkt
 
@@ -29,7 +29,9 @@ services:
       TREFF_AUFSICHT: ${TREFF_AUFSICHT:-}
       # Arbeitsblätter, Sammelbände und Lösungen für angemeldete Lehrkräfte, siehe docs/SERVER.md. Dazu unten die Zeile bei volumes einschalten.
       # TREFF_MATERIAL: /material.json
-      # TREFF_MATERIAL_FUER: ${TREFF_MATERIAL_FUER:-}
+      TREFF_MATERIAL_FUER: ${TREFF_MATERIAL_FUER:-}
+      # Wer das Material über das Netz aktualisieren darf (einzelne Adressen), mit blattwerk-pflege. Leer: ausgeschaltet.
+      TREFF_PFLEGE: ${TREFF_PFLEGE:-}
       # Luanti-Server, auf denen Gruppen spielen dürfen, siehe docs/SERVER.md. Je Zeile: kennung | Name | rechner:port | Zusätze
       # TREFF_LUANTI: |
       #   bau | Bauserver der Schule | luanti.example.org:30000 | ohne-registrierung

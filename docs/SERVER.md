@@ -39,13 +39,14 @@ in der `.env` lassen sie sich ändern. Traefik muss `X-Forwarded-For` selbst set
 | `TREFF_LEITUNG` | Wer Gruppen öffnen darf: `name@schule.de`, `@schule.de` oder `*` |
 | `TREFF_OIDC_AUSSTELLER`, `TREFF_OIDC_ID`, `TREFF_OIDC_GEHEIM` | Anmeldedienst. Ohne Geheimnis läuft der Client nur mit PKCE |
 | `TREFF_LAUSCHE` | Anschluss hinter einem Reverse-Proxy, z. B. `:8080`. Fehlt er, holt der Server selbst ein Zertifikat von Let's Encrypt und braucht Port 80 und 443 |
-| `TREFF_ORDNER` | Ordner für `gruppen.json` |
+| `TREFF_ORDNER` | Ordner für `gruppen.json` und das übertragene Material |
 | `TREFF_AUFSICHT` | Wer im Notfall jede Gruppe löschen darf, einzelne Adressen mit Komma getrennt. Der Anmeldedienst muss die Adresse als geprüft melden (`email_verified`) |
 | `TREFF_MATERIAL` | Pfad zur Materialsammlung `material.json`, siehe unten. Fehlt er, gibt es kein Material |
 | `TREFF_MATERIAL_FUER` | Wer ihn bekommt, Schreibweise wie `TREFF_LEITUNG`. Fehlt die Liste, gilt `TREFF_LEITUNG`. `*` ist hier nicht erlaubt |
+| `TREFF_PFLEGE` | Wer das Material über das Netz aktualisieren darf, einzelne Adressen mit Komma getrennt, siehe unten. Der Anmeldedienst muss sie als geprüft melden (`email_verified`). Fehlt sie, ist das ausgeschaltet |
+| `TREFF_LUANTI` | Luanti-Server, auf denen Gruppen spielen dürfen, siehe unten. Fehlt er, geht das nicht |
 
 Jede Variable gibt es auch mit `_DATEI` am Ende, dann steht dort der Pfad zu einer Datei mit dem Wert (Docker Secrets).
-| `TREFF_LUANTI` | Luanti-Server, auf denen Gruppen spielen dürfen, siehe unten. Fehlt er, geht das nicht |
 
 `TREFF_LAUSCHE` nur hinter einem Reverse-Proxy benutzen und den Port nicht nach außen freigeben: Der Server glaubt dann der
 Adresse in `X-Forwarded-For`.
@@ -64,7 +65,41 @@ Den Anmeldeknopf bekommt Blattwerk mit `BLATTWERK_TREFFPUNKT=treff.example.org` 
 2. Datei auf den Server legen und in der `docker-compose.yml` die Zeilen zu `TREFF_MATERIAL` und `material.json` einschalten. Der Benutzer im
    Container (Nummer 65532) muss sie lesen dürfen, zum Beispiel mit `chown 65532 material.json` und `chmod 400 material.json`.
 3. `docker compose up -d`. Beim Start liest der Server die Datei einmal durch, das dauert einige Sekunden. Eine neue Fassung
-   wirkt nach `docker compose restart`. Alle melden sich danach neu an.
+   wirkt nach `docker compose restart`. Alle melden sich danach neu an. Ohne Neustart und ohne Kopieren geht es so:
+
+### Material im Betrieb aktualisieren
+
+Das kleine Programm `blattwerk-pflege` überträgt eine neue `material.json`, aber nur die PDFs, die auf dem Server fehlen. Es liegt bei den
+[Programmen zum Herunterladen](https://github.com/tna76874/blattwerk-treffpunkt/releases/tag/aktuell) für Windows und Linux.
+
+Einmal einrichten: in der `.env` `TREFF_PFLEGE=name@schule.de` setzen und `docker compose up -d`. `TREFF_MATERIAL` braucht man dann nicht mehr,
+das Material darf auch ganz über diesen Weg kommen.
+
+```sh
+python3 werkzeuge/material/sammeln.py                  # im Repo blattwerk-inhalt
+./blattwerk-pflege treff.example.org
+```
+
+Es vergleicht die `material.json` dieses Projekts mit dem Server. Es findet sie von selbst, wenn man es in `blattwerk-inhalt` oder einem Ordner
+daneben oder darüber startet. Eine andere Datei gibt man als zweite Angabe mit.
+
+1. Der Browser öffnet sich, du meldest dich mit deinem Konto an.
+2. Der Server schreibt einen **Einmalschlüssel** in sein Protokoll. Du liest ihn dort ab (`docker compose logs --tail 20 treffpunkt`) und tippst
+   ihn ein. Vergleiche die Vorgangsnummer: Steht im Protokoll eine andere, ist es nicht deine Anfrage.
+3. Das Programm zeigt, was neu ist, was sich ändert und was wegfällt, und fragt nach. Achtung bei `sammeln.py --nur …`: Alles, was in der
+   Datei fehlt, fällt auf dem Server weg.
+4. Es überträgt. Was angekommen und geprüft ist, gilt nach wenigen Sekunden, ohne Neustart und ohne neue Anmeldung. Weggefallenes
+   verschwindet erst, wenn alles da ist. Zehn Minuten später löscht der Server die ersetzten und weggefallenen PDFs auch von der Platte.
+
+Der Schlüssel gilt zehn Minuten, einmal und nur für die Anmeldung, die ihn angefragt hat. Nach fünf falschen Eingaben ist er ungültig. Für jeden
+Durchlauf braucht es Anmeldung und Schlüssel neu. Kurze Störungen überbrückt das Programm selbst. Bricht es ganz ab, startest du es noch
+einmal, und es geht dort weiter, wo es aufgehört hat. Das darf man beliebig oft wiederholen: Am Ende steht genau die neue Sammlung da.
+
+Das übertragene Material liegt in `/daten/material/`. Beim ersten Mal übernimmt der Server aus `TREFF_MATERIAL`, was gleich geblieben ist. Er
+braucht dafür so viel Platz, wie alle PDFs zusammen haben, während einer Aktualisierung dazu das, was sich ändert. Gibt es beides, gilt beim Start die jüngere
+Sammlung. Begrenzt der Reverse-Proxy die Größe einer Anfrage (nginx: `client_max_body_size`), muss das größte PDF hindurchpassen.
+
+### Was die Datei bestimmt
 
 Die Datei bestimmt, was Lehrkräfte auf der Website sehen: Arten, Namen und Reihenfolge stehen darin, neue erscheinen von selbst. Jeder
 Browser lädt ein PDF nur einmal und hebt es verschlüsselt auf. Den Schlüssel dazu gibt es nur nach der Anmeldung, er liegt in
@@ -72,7 +107,7 @@ Browser lädt ein PDF nur einmal und hebt es verschlüsselt auf. Den Schlüssel 
 
 Mit den Codes öffnen Lehrkräfte auf der Website Lösungen, ohne etwas einzutippen.
 
-**In der Sammlung stehen alle Lösungen und Codes im Klartext.** Sie gehört nie in ein öffentliches Repo, ein Image oder einen Ordner, den ein
+**In der Sammlung stehen alle Lösungen und Codes im Klartext**, auch in `/daten/material/`. Sie gehört nie in ein öffentliches Repo, ein Image oder einen Ordner, den ein
 Webserver ausliefert. Haben auch Lernende Adressen unter `@schule.de`, dann in `TREFF_MATERIAL_FUER` die Lehrkräfte einzeln eintragen.
 
 ## Luanti-Server

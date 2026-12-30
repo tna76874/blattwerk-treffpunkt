@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -47,12 +48,13 @@ type oeffentlich struct {
 	gruppen  *gruppen.Server
 	oauth    oauth2.Config
 	pruefer  *oidc.IDTokenVerifier
-	leitung  []string  // erlaubte Adressen: name@schule.de, @schule.de oder *
-	aufsicht []string  // darf im Notfall jede Gruppe löschen
-	material *material // Arbeitsblätter und Lösungen, nil: keine
-	leser    []string  // wer das Material bekommt, sonst wie leitung
-	proxy    bool      // steht hinter einem Reverse-Proxy, die Adresse der Gäste steht in X-Forwarded-For
-	sicher   bool      // Cookies nur über https
+	leitung  []string                 // erlaubte Adressen: name@schule.de, @schule.de oder *
+	aufsicht []string                 // darf im Notfall jede Gruppe löschen
+	material atomic.Pointer[material] // Arbeitsblätter und Lösungen, nil: keine. Die Pflege tauscht sie im Betrieb aus
+	pflege   *pflege                  // Material aktualisieren, nil: ausgeschaltet
+	leser    []string                 // wer das Material bekommt, sonst wie leitung
+	proxy    bool                     // steht hinter einem Reverse-Proxy, die Adresse der Gäste steht in X-Forwarded-For
+	sicher   bool                     // Cookies nur über https
 	jetzt    func() time.Time
 
 	mu        sync.Mutex
@@ -70,6 +72,7 @@ type oeffentlich struct {
 type lauf struct {
 	State, Zurueck, Pruef, Nonce, Beweis string
 	Bis                                  time.Time
+	Anschluss                            int // Anmeldung des Pflegeprogramms: sein Port auf dem Rechner der Person
 }
 type schein struct {
 	pruef string
@@ -79,6 +82,7 @@ type schein struct {
 type anmeldung struct {
 	person
 	material bool // darf Arbeitsblätter und Lösungen laden
+	pflege   bool // gilt nur für /pflege, sonst nirgends
 	bis      time.Time
 }
 
@@ -146,6 +150,10 @@ func (s *oeffentlich) ServeHTTP(r http.ResponseWriter, q *http.Request) {
 		s.gast(r, q)
 		return
 	}
+	if strings.HasPrefix(q.URL.Path, "/pflege/") { // kein Browser: keine Webseite darf dorthin
+		s.bedienePflege(r, q)
+		return
+	}
 	if q.URL.Path == "/" && q.Header.Get("Origin") == "" {
 		sag(r, 200, "Hier läuft ein Blattwerk-Server. Zum Mitmachen: "+s.seiten[0]+"/#/treffpunkt")
 		return
@@ -175,11 +183,12 @@ func (s *oeffentlich) ServeHTTP(r http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if q.URL.Path == "/material" || strings.HasPrefix(q.URL.Path, "/material/") {
-		if s.material == nil || !l.material {
+		m := s.material.Load()
+		if m == nil || !l.material {
 			sag(r, 403, "Für dieses Konto gibt es hier kein Material")
 			return
 		}
-		s.material.bediene(r, q)
+		m.bediene(r, q)
 		return
 	}
 	verwalte(s.gruppen, l.person, r, q)
@@ -195,7 +204,12 @@ func (s *oeffentlich) anmelden(r http.ResponseWriter, q *http.Request) {
 		return
 	}
 	z.Fragment, z.RawQuery, z.User = "", "", nil
-	l := lauf{geheim(), z.String(), pruef, geheim(), oauth2.GenerateVerifier(), s.jetzt().Add(anmeldezeit)}
+	s.zumDienst(r, q, lauf{Zurueck: z.String(), Pruef: pruef})
+}
+
+// zumDienst schickt den Browser zum Anmeldedienst.
+func (s *oeffentlich) zumDienst(r http.ResponseWriter, q *http.Request, l lauf) {
+	l.State, l.Nonce, l.Beweis, l.Bis = geheim(), geheim(), oauth2.GenerateVerifier(), s.jetzt().Add(anmeldezeit)
 	http.SetCookie(r, &http.Cookie{Name: "treff_anmeldung", Value: s.verschliesse(l), Path: "/rueckkehr", MaxAge: int(anmeldezeit.Seconds()), HttpOnly: true, Secure: s.sicher, SameSite: http.SameSiteLaxMode})
 	http.Redirect(r, q, s.oauth.AuthCodeURL(l.State, oidc.Nonce(l.Nonce), oauth2.S256ChallengeOption(l.Beweis)), http.StatusFound)
 }
@@ -229,6 +243,10 @@ func (s *oeffentlich) rueckkehr(r http.ResponseWriter, q *http.Request) {
 		return
 	}
 	zurueck := func(k, v string) {
+		if l.Anschluss != 0 {
+			http.Redirect(r, q, fmt.Sprintf("http://127.0.0.1:%d/?%s=%s", l.Anschluss, k, url.QueryEscape(v)), http.StatusFound)
+			return
+		}
 		http.Redirect(r, q, l.Zurueck+"#/treffpunkt?"+k+"="+url.QueryEscape(v), http.StatusFound)
 	}
 	wer, err := s.pruefe(q.Context(), q.URL.Query().Get("code"), l)
@@ -289,17 +307,23 @@ func (s *oeffentlich) pruefe(ctx context.Context, code string, l lauf) (w anmeld
 		return w, err
 	}
 	echt := a.Geprueft == nil || *a.Geprueft
-	aufsicht := passt(s.aufsicht, a.Email, a.Geprueft != nil && *a.Geprueft)
-	if !aufsicht && !s.darfLeiten(a.Email, echt) {
-		return w, gruppen.Nein("Mit diesem Konto kannst du hier keine Gruppen öffnen")
-	}
 	n := a.Name
 	for _, x := range []string{a.Preferred, a.Email, id.Subject} {
 		if n == "" {
 			n = x
 		}
 	}
-	return anmeldung{person{id.Issuer + "|" + id.Subject, n, aufsicht}, s.material != nil && passt(s.leser, a.Email, echt), s.jetzt().Add(leitzeit)}, nil
+	if l.Anschluss != 0 {
+		if s.pflege == nil || !passt(s.pflege.wer, a.Email, a.Geprueft != nil && *a.Geprueft) {
+			return w, gruppen.Nein("Mit diesem Konto kannst du das Material hier nicht pflegen")
+		}
+		return anmeldung{person: person{id.Issuer + "|" + id.Subject, n, false}, pflege: true}, nil
+	}
+	aufsicht := passt(s.aufsicht, a.Email, a.Geprueft != nil && *a.Geprueft)
+	if !aufsicht && !s.darfLeiten(a.Email, echt) {
+		return w, gruppen.Nein("Mit diesem Konto kannst du hier keine Gruppen öffnen")
+	}
+	return anmeldung{person: person{id.Issuer + "|" + id.Subject, n, aufsicht}, material: passt(s.leser, a.Email, echt), bis: s.jetzt().Add(leitzeit)}, nil
 }
 
 func (s *oeffentlich) darfLeiten(mail string, geprueft bool) bool {
@@ -318,28 +342,36 @@ func passt(liste []string, mail string, geprueft bool) bool {
 }
 
 func (s *oeffentlich) einloesen(r http.ResponseWriter, q *http.Request) {
-	if !nurJSON(r, q) {
+	w, ok := s.loeseEin(r, q, false)
+	if !ok {
 		return
 	}
+	t := geheim()
+	s.mu.Lock()
+	s.tokens[hash(t)] = w
+	s.mu.Unlock()
+	gib(r, map[string]any{"token": t, "wer": w.name, "bis": w.bis.UnixMilli(), "material": w.material && s.material.Load() != nil})
+}
+
+// loeseEin tauscht einen Schein gegen die Anmeldung. Einer der Website gilt nicht für die Pflege und umgekehrt.
+func (s *oeffentlich) loeseEin(r http.ResponseWriter, q *http.Request, pflege bool) (anmeldung, bool) {
 	var x struct {
 		Schein string `json:"schein"`
 		Geheim string `json:"geheim"`
 	}
-	if !liesJSON(r, q, &x) {
-		return
+	if !nurJSON(r, q) || !liesJSON(r, q, &x) {
+		return anmeldung{}, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.raeumeAuf()
 	k, da := s.scheine[hash(x.Schein)]
 	delete(s.scheine, hash(x.Schein))
-	if !da || subtle.ConstantTimeCompare([]byte(hash(x.Geheim)), []byte(k.pruef)) != 1 {
+	if !da || k.wer.pflege != pflege || subtle.ConstantTimeCompare([]byte(hash(x.Geheim)), []byte(k.pruef)) != 1 {
 		sag(r, 400, "Die Anmeldung ist abgelaufen, melde dich noch einmal an")
-		return
+		return anmeldung{}, false
 	}
-	t := geheim()
-	s.tokens[hash(t)] = k.wer
-	gib(r, map[string]any{"token": t, "wer": k.wer.name, "bis": k.wer.bis.UnixMilli(), "material": k.wer.material})
+	return k.wer, true
 }
 
 // ---- Gäste
@@ -517,17 +549,30 @@ func starteOeffentlich(domain string) {
 	if slices.Contains(s.aufsicht, "*") {
 		ende("TREFF_AUFSICHT braucht einzelne Adressen, * wäre zu viel")
 	}
-	if ort := wert("TREFF_MATERIAL"); ort != "" {
+	ort, pfleger := wert("TREFF_MATERIAL"), liste(wert("TREFF_PFLEGE"))
+	if ort != "" || len(pfleger) > 0 {
 		if s.leser = liste(wert("TREFF_MATERIAL_FUER")); len(s.leser) == 0 {
 			s.leser = wer
 		}
 		if slices.Contains(s.leser, "*") { // sonst kämen auch Lernende mit Schulkonto an alle Lösungen
 			ende("Wer das Material bekommt, muss feststehen: Trag in TREFF_MATERIAL_FUER die Adressen der Lehrkräfte ein, * geht hier nicht")
 		}
-		if s.material, err = oeffneMaterial(ort, ordner); err != nil {
+		if slices.ContainsFunc(pfleger, func(x string) bool { return strings.Index(x, "@") < 1 }) {
+			ende("TREFF_PFLEGE braucht einzelne Adressen wie name@schule.de")
+		}
+		m, err := waehleMaterial(ort, ordner)
+		if err != nil {
 			ende("Die Materialsammlung lässt sich nicht öffnen:", err)
 		}
-		fmt.Println("Materialsammlung mit", len(s.material.dateien), "Dateien")
+		if m != nil {
+			s.material.Store(m)
+			fmt.Println("Materialsammlung mit", len(m.dateien), "Dateien")
+		}
+		if len(pfleger) > 0 {
+			s.pflege = neuePflege(ordner, pfleger)
+			s.pflege.loescheAltes(s) // was vor einem Neustart liegen blieb
+			fmt.Println("Das Material lässt sich mit blattwerk-pflege aktualisieren")
+		}
 	}
 	id := brauche("TREFF_OIDC_ID")
 	schema := "https://"

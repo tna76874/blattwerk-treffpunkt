@@ -19,13 +19,15 @@ Eingestellt und verwaltet wird alles auf der Blattwerk-Seite unter **Treffpunkt*
 | `gruppen/` | der Server: Gruppen öffnen, Pakete weiterreichen, Einwahl mit PIN, löschen |
 | `direkt/` | WebRTC-Verbindung von Browsern im selben Netz |
 | `internet/` | Weg ins Internet für `git clone`, auch durch den Proxy der Schule. Nur auf dem eigenen Rechner |
+| `sammlung/` | liest die Materialsammlung `material.json`, für Server und Pflegeprogramm |
+| `pflege/` | das kleine Programm `blattwerk-pflege`: überträgt neues Material auf den Server, siehe [docs/SERVER.md](docs/SERVER.md#material-im-betrieb-aktualisieren) |
 | `programm/` | das Programm: Mit `TREFF_DOMAIN` startet es öffentlich (`oeffentlich.go`), sonst mit Fenster auf dem eigenen Rechner (`lokal.go`) |
 
 ## Bauen und testen
 
 ```sh
 go test ./...
-sh bauen.sh        # Programme für Windows und Linux nach dist/
+sh bauen.sh        # Programme für Windows und Linux nach dist/, auch blattwerk-pflege
 docker build -t blattwerk-treffpunkt .
 ```
 

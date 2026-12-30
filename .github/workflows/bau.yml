@@ -19,7 +19,10 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test ./...
-  # Jeder Stand auf main ersetzt die Programme, die Blattwerk zum Herunterladen anbietet.
+      # Auch bei Pull Requests: Server und Pflegeprogramm müssen sich für alle Systeme bauen lassen.
+      - if: runner.os == 'Linux'
+        run: sh bauen.sh
+  # Jeder Stand auf main ersetzt die Programme: den Treffpunkt, den Blattwerk zum Herunterladen anbietet, und blattwerk-pflege.
   programme:
     if: github.ref == 'refs/heads/main'
     needs: test

@@ -97,5 +97,7 @@ JSON über WebSocket (`/ws`) oder einen WebRTC-Datenkanal, sonst kein Unterschie
 | `geloescht`, `nein`, `fehler` | |
 | `marke`: Nummer und Inhalt, als Antwort oder weil jemand sie ersetzt hat | `marke`: lesen, halten oder ersetzen |
 
+Das Material aktualisiert `blattwerk-pflege` über `/pflege/…` (Ablauf oben in `programm/pflege.go`). Seine Anmeldung gilt nur dort, die der Website dort nicht, und Anfragen von Webseiten lehnt der Server ab.
+
 Verwaltet wird über HTTP: `/gruppen/auf`, `/gruppen/weg`, `/gruppen/liste`, im Internet mit OIDC, auf dem eigenen Rechner nur von dort. Quelltext:
 `gruppen/`, Gegenstück in Blattwerk: `src/treff/gruppe/`.
