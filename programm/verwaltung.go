@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
+	"time"
 
 	"github.com/tna76874/blattwerk-treffpunkt/gruppen"
 	"github.com/tna76874/blattwerk-treffpunkt/internet"
@@ -52,16 +52,13 @@ func fehler(r http.ResponseWriter, err error) {
 	}
 }
 
-// jede heißt: Alle Webseiten dürfen. Das gilt auf dem eigenen Rechner, denn Blattwerk läuft an vielen Adressen.
-var jede []string
-
 // kopf setzt die Kopfzeilen und prüft, ob diese Webseite darf. false heißt: schon beantwortet.
 func kopf(seiten []string, r http.ResponseWriter, q *http.Request) bool {
 	h, von := r.Header(), q.Header.Get("Origin")
 	h.Set("Vary", "Origin")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	if !istWebseite(von) || seiten != nil && !slices.Contains(seiten, von) {
+	if von == "" || !slices.Contains(seiten, von) {
 		sag(r, 403, "Diese Webseite darf den Server nicht benutzen")
 		return false
 	}
@@ -77,19 +74,23 @@ func kopf(seiten []string, r http.ResponseWriter, q *http.Request) bool {
 	return true
 }
 
-// istWebseite lehnt Aufrufe ohne Herkunft und solche aus Dateien oder abgeschotteten Rahmen („null“) ab.
-func istWebseite(von string) bool {
-	u, err := url.Parse(von)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
-}
-
-// nurJSON verlangt POST mit JSON. Das zwingt den Browser zur Vorabfrage, fremde Webseiten können so nichts auslösen.
+// nurJSON verlangt POST mit JSON. Das zwingt den Browser zur Vorabfrage, und die bekommt nur eine erlaubte Webseite beantwortet.
 func nurJSON(r http.ResponseWriter, q *http.Request) bool {
 	if q.Method != http.MethodPost || !internet.IstJSON(q) {
 		sag(r, 405, "Nur mit POST und JSON")
 		return false
 	}
 	return true
+}
+
+// liesJSON liest eine kurze Anfrage. Kommt sie nicht zügig ganz an, wird die Verbindung getrennt (siehe rumpffrist).
+func liesJSON(r http.ResponseWriter, q *http.Request, x any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(r, q.Body, 2000)).Decode(x)
+	http.NewResponseController(r).SetReadDeadline(time.Time{})
+	if err != nil {
+		sag(r, 400, "Das habe ich nicht verstanden")
+	}
+	return err == nil
 }
 
 // verwalte bedient /gruppen/liste, /gruppen/auf und /gruppen/weg. Mehr gibt es an einem Server nicht zu verwalten.
@@ -101,9 +102,10 @@ func verwalte(s *gruppen.Server, wer person, r http.ResponseWriter, q *http.Requ
 		Pub     []byte `json:"pub"`
 		Zeichen []byte `json:"zeichen"`
 		Gruppe  string `json:"gruppe"`
+
+		Quittung []byte `json:"quittung"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(r, q.Body, 2000)).Decode(&x) != nil {
-		sag(r, 400, "Das habe ich nicht verstanden")
+	if !liesJSON(r, q, &x) {
 		return
 	}
 	var a any = true
@@ -114,7 +116,7 @@ func verwalte(s *gruppen.Server, wer person, r http.ResponseWriter, q *http.Requ
 	case "/gruppen/auf":
 		a, err = s.Auf(wer.id, x.Pub, x.Zeichen)
 	case "/gruppen/weg":
-		err = s.Loesche(wer.id, wer.aufsicht, x.Gruppe)
+		err = s.Loesche(wer.id, wer.aufsicht, x.Gruppe, x.Quittung)
 	default:
 		sag(r, 404, "Das gibt es hier nicht")
 		return

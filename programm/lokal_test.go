@@ -23,6 +23,7 @@ func ruf(h *lokal, methode, pfad, von, art, inhalt string) (int, string) {
 	if von != "" {
 		q.Header.Set("Origin", von)
 	}
+	q.Host = "localhost:8765"
 	q.Header.Set("Content-Type", art)
 	r := httptest.NewRecorder()
 	h.ServeHTTP(r, q)
@@ -31,13 +32,15 @@ func ruf(h *lokal, methode, pfad, von, art, inhalt string) (int, string) {
 
 func frisch(t *testing.T) *lokal {
 	h := neuLokal(t.TempDir(), "0")
+	h.frage = func(context.Context, string) (bool, error) { t.Error("unerwartete Frage"); return false, nil }
+	h.erlaube(seite + "/unterordner/")
 	t.Cleanup(h.schliesse)
 	return h
 }
 
 func TestWebseiten(t *testing.T) {
 	h := frisch(t)
-	for von, soll := range map[string]int{seite: 204, "http://localhost:5173": 204, "http://localhost:8080": 204, "https://blattwerk.schule.example": 204, "file://": 403, "null": 403, "": 403} {
+	for von, soll := range map[string]int{seite: 204, "https://andere.example": 403, "http://localhost:5173": 403, "file://": 403, "null": 403, "": 403} {
 		if c, _ := ruf(h, "OPTIONS", "/gruppen/liste", von, "", ""); c != soll {
 			t.Error(von, c)
 		}
@@ -57,6 +60,102 @@ func TestWebseiten(t *testing.T) {
 	}
 	if c, _ := ruf(h, "POST", "/ende", seite, "application/json", "{}"); c != 200 || h.lauf.Err() == nil {
 		t.Error("läuft noch")
+	}
+}
+
+func TestWebseiteFreigeben(t *testing.T) {
+	h := frisch(t)
+	const neu = "https://neu.example"
+	gefragt, antwort := make(chan string, 9), make(chan bool)
+	h.frage = func(_ context.Context, x string) (bool, error) { gefragt <- x; return <-antwort, nil }
+	ruhig := func() { h.fragt.Lock(); h.fragt.Unlock() } // bis die Antwort verarbeitet ist
+	// Aufrufe, die etwas ändern, kommen nicht durch und öffnen auch kein Fenster.
+	for _, p := range []string{"/", "/starte", "/ende", "/gruppen/liste", "/gruppen/weg", "/luanti/liste"} {
+		if c, _ := ruf(h, "POST", p, neu, "application/json", "{}"); c != 428 {
+			t.Error(p, c)
+		}
+	}
+	if c, _ := ruf(h, "GET", "/git/github.com/a/b/info/refs?service=git-upload-pack", neu, "", ""); c != 428 || len(gefragt) > 0 {
+		t.Error("Abruf", c)
+	}
+	// Die Frage nach dem Zustand verrät nichts und öffnet genau ein Fenster.
+	for range 3 {
+		if c, b := ruf(h, "GET", "/", neu, "", ""); c != 428 || strings.Contains(b, "adressen") {
+			t.Error(c, b)
+		}
+	}
+	if x := <-gefragt; !strings.Contains(x, "\n"+neu+"\n") || len(gefragt) > 0 {
+		t.Error(x)
+	}
+	ruf(h, "GET", "/", "https://noch-eine.example", "", "") // solange ein Fenster offen ist, kommt kein zweites
+	antwort <- true
+	ruhig()
+	if c, _ := ruf(h, "GET", "/", neu, "", ""); c != 200 || len(gefragt) > 0 {
+		t.Error("nach dem Ja", c)
+	}
+	if x := neuLokal(h.ordner, "0"); !x.seiten[neu] || x.seiten["https://noch-eine.example"] {
+		t.Error("nach dem Neustart", x.seiten)
+	}
+	// Ein Nein gilt bis zum Neustart, und nach einigen Neins fragt das Programm gar nicht mehr.
+	for i := range maxFragen {
+		x := "https://nein" + string(rune('a'+i)) + ".example"
+		ruf(h, "GET", "/", x, "", "")
+		<-gefragt
+		antwort <- false
+		ruhig()
+		if c, _ := ruf(h, "GET", "/", x, "", ""); c != 403 {
+			t.Error("nach dem Nein", c)
+		}
+	}
+	ruf(h, "GET", "/", "https://zuviel.example", "", "")
+	ruhig()
+	if len(gefragt) > 0 || neuLokal(h.ordner, "0").seiten["https://neina.example"] {
+		t.Error("fragt weiter oder merkt sich ein Nein als Ja")
+	}
+}
+
+func TestHerkunft(t *testing.T) {
+	for x, soll := range map[string]string{"https://A.example/pfad/": "https://a.example", "http://localhost:5173": "http://localhost:5173", "http://127.0.0.1:80/x": "http://127.0.0.1:80",
+		"http://a.example": "", "http://localhost.boese.example": "", "https://ich@a.example": "", "null": "", "file://": "", "": "", "javascript:alert(1)": "", "https://ä.example": ""} {
+		if h := herkunft(x); h != soll {
+			t.Error(x, h)
+		}
+	}
+	// Ein fremder Name, der auf diesen Rechner zeigt, kommt nicht durch, auch nicht mit erlaubter Herkunft.
+	h, q, r := frisch(t), httptest.NewRequest("GET", "/", nil), httptest.NewRecorder()
+	q.Host = "boese.example:8765"
+	q.Header.Set("Origin", seite)
+	if h.ServeHTTP(r, q); r.Code != 403 {
+		t.Error("umgebogener Name", r.Code)
+	}
+}
+
+func TestProxyBestaetigen(t *testing.T) {
+	h, gefragt, ja := frisch(t), "", false
+	h.frage = func(_ context.Context, x string) (bool, error) { gefragt = x; return ja, nil }
+	setze := func(d string, code int) string {
+		t.Helper()
+		c, b := ruf(h, "POST", "/", seite, "application/json", d)
+		if c != code {
+			t.Fatal(c, b)
+		}
+		return b
+	}
+	hand := `{"art":"hand","adresse":"ich:geheim@10.1.1.1:8080"}`
+	if setze(hand, 400); !strings.Contains(gefragt, "http://10.1.1.1:8080") || strings.Contains(gefragt, "geheim") {
+		t.Error(gefragt)
+	}
+	if h.wege.Zustand().Adresse != "" {
+		t.Error("ohne Ja übernommen")
+	}
+	ja = true
+	if b := setze(hand, 200); !strings.Contains(b, "10.1.1.1:8080") {
+		t.Error(b)
+	}
+	gefragt = ""
+	setze(`{"art":"hand","adresse":"10.1.1.1:8080"}`, 200)
+	if setze(`{"art":"direkt"}`, 200); gefragt != "" {
+		t.Error("fragt ohne Grund", gefragt)
 	}
 }
 

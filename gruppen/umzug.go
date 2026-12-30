@@ -56,7 +56,7 @@ func (s *Server) ziehtUm(l *leitung, e eingang) error {
 		}
 		u = &umzug{id: s.umzugTuer(), alt: l}
 		s.umzuege[u.id], l.umzug = u, u
-		time.AfterFunc(umzugWartet, func() {
+		l.nach(umzugWartet, func() {
 			s.mu.Lock()
 			allein := u.neu == nil
 			s.mu.Unlock()
@@ -64,7 +64,7 @@ func (s *Server) ziehtUm(l *leitung, e eingang) error {
 				l.schluss()
 			}
 		})
-		time.AfterFunc(umzugDauer, l.schluss)
+		l.nach(umzugDauer, l.schluss)
 		m := post("tuer")
 		m.Id = u.id
 		l.sag(m)
@@ -83,13 +83,16 @@ func (s *Server) ziehtUm(l *leitung, e eingang) error {
 			return Nein("Dieser Code gilt nicht mehr. Lass dir einen neuen zeigen")
 		}
 		u.neu, l.umzug = l, u
-		time.AfterFunc(umzugDauer, l.schluss)
+		l.nach(umzugDauer, l.schluss)
 		u.alt.sag(post("da"))
 		l.sag(post("da"))
 	case "p":
 		x := u.anderer(l)
 		if l.menge += len(e.D); x == nil || l.menge > umzugMenge {
 			return errors.New("niemand da oder zu viel")
+		}
+		if s.umzugStau() > fremdGesamt {
+			return Nein("Gerade ziehen zu viele um, versuch es gleich noch einmal")
 		}
 		m := post("p")
 		m.D = json.RawMessage(e.D)
@@ -107,6 +110,17 @@ func (s *Server) ziehtUm(l *leitung, e eingang) error {
 		return errors.New("unbekannt")
 	}
 	return nil
+}
+
+// umzugStau zählt, was bei allen Umzügen zusammen gerade auf langsame Geräte wartet.
+func (s *Server) umzugStau() (n int64) {
+	for _, u := range s.umzuege {
+		n += u.alt.stau.Load()
+		if u.neu != nil {
+			n += u.neu.stau.Load()
+		}
+	}
+	return
 }
 
 func (u *umzug) anderer(l *leitung) *leitung {

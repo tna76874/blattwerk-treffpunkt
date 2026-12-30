@@ -74,7 +74,7 @@ Erzwingen lässt sich das nicht: Ein Browser, der nie wieder online geht oder de
 - Ein gesperrtes Mitglied behält, was es schon hat.
 - Wer den Einladungslink einer Person mitliest, liest auch ihre alten Nachrichten. Links nicht über offene Kanäle verschicken.
 - Wer mit PIN kommt, gibt seinen Namen selbst ein. „Prüfen“ klärt, wer dort sitzt.
-- Ein bösartiger Server kann Verbindungen verweigern oder eine Gruppe als gelöscht melden. Lesen oder fälschen kann er nichts.
+- Ein bösartiger Server kann Verbindungen verweigern oder behaupten, eine Gruppe sei gelöscht. Dann trennt sie sich, aber die Daten bleiben auf allen Geräten: Gelöscht wird nur mit einer Unterschrift der Leitung. Lesen oder fälschen kann er nichts.
 - Die Website liefert das Programm für den Browser aus. Wer sie verändert, kann Schlüssel abfangen.
 - Sind alle Browser einer Gruppe geleert, sind ihre Daten weg. Je Mitglied ist Platz für etwa 10 MB.
 
@@ -89,7 +89,7 @@ JSON über WebSocket (`/ws`) oder einen WebRTC-Datenkanal, sonst kein Unterschie
 |---|---|
 | `frage` (Zufallszahl) | `hallo`: Gruppe, Kennung, Schlüssel, Pass der Leitung, Unterschrift unter die Zufallszahl |
 | `da`, `kommt`, `geht`: wer verbunden ist | `an`: Paket an eine Verbindung |
-| `von`: Paket von einer Verbindung | `sperre`, `loesche`, `tuer`: nur mit Unterschrift der Gruppe |
+| `von`: Paket von einer Verbindung | `sperre`, `loesche`, `tuer`: nur mit Unterschrift der Gruppe. Zu `loesche` gehört die `quittung`: Schlüssel der Gruppe und Unterschrift unter „geloescht“ und die Kennung. Der Server hebt sie auf und schickt sie mit `geloescht` und `stand` mit, jeder Browser prüft sie |
 | `tuer`: Nummer der Tür, `klopf`: jemand mit PIN | `klopf`: ohne Ausweis, höchstens sechs kurze Pakete an eine offene Tür |
 | `stand`: `da`, `weg` oder `unbekannt` | `stand`: ohne Ausweis, gibt es die Gruppe noch? |
 | `luanti`: Antworten und Spielpakete | `luanti`: `liste`, `spielt`, `setze`, `raus` nur mit Unterschrift der Gruppe, dazu `auf`, `p`, `zu`, siehe [Weiterleitung](LUANTI.md) |

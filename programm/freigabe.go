@@ -21,8 +21,8 @@ import (
 	"github.com/tna76874/blattwerk-treffpunkt/luanti"
 )
 
-// Auf dem eigenen Rechner gibt die Lehrkraft Luanti-Server selbst frei, auch solche im eigenen Netz. Weil jede Webseite Port 8765
-// ansprechen darf, genügt ein Aufruf nicht: Das Programm fragt in einem eigenen Fenster nach, das keine Webseite bedienen kann.
+// Auf dem eigenen Rechner gibt die Lehrkraft Luanti-Server selbst frei, auch solche im eigenen Netz. Auch eine erlaubte Webseite
+// entscheidet das nicht allein: Das Programm fragt in einem eigenen Fenster nach, das keine Webseite bedienen kann.
 
 func (h *lokal) freigabedatei() string { return filepath.Join(h.ordner, "luanti.json") }
 
@@ -59,7 +59,7 @@ func (h *lokal) setzeZiele(l []luanti.Ziel) error {
 	return nil
 }
 
-// freigaben bedient /luanti/liste, /luanti/frei und /luanti/weg. Adressen gibt es nicht zurück, jede Webseite könnte sie sonst lesen.
+// freigaben bedient /luanti/liste, /luanti/frei und /luanti/weg. Adressen gibt es nicht zurück, die Webseite braucht sie nicht.
 func (h *lokal) freigaben(r http.ResponseWriter, q *http.Request) {
 	var x struct{ Id, Name, Adresse string }
 	if json.NewDecoder(http.MaxBytesReader(r, q.Body, 2000)).Decode(&x) != nil {
@@ -112,21 +112,35 @@ func (h *lokal) gibFrei(ctx context.Context, name, adresse string) error {
 	if len(h.luanti.Ziele()) >= luanti.MaxZiele {
 		return gruppen.Nein("Das sind zu viele Luanti-Server. Entferne zuerst einen")
 	}
+	err = h.bestaetige(ctx, "Darf die Klasse über diesen Treffpunkt auf diesen Luanti-Server?\n\nName: "+name+"\nAdresse: "+a+"\n\nSag nur Ja, wenn du das gerade selbst eingegeben hast.", "Der Luanti-Server wurde im Fenster des Programms nicht freigegeben")
+	if err != nil {
+		return err
+	}
+	l := slices.DeleteFunc(h.luanti.Ziele(), func(z luanti.Ziel) bool { return z.Adresse == a })
+	return h.setzeZiele(append(l, luanti.Ziel{Id: strings.ToLower(rand.Text()[:10]), Name: name, Adresse: a, Intern: true}))
+}
+
+// bestaetige fragt im Fenster des Programms nach und wartet auf die Antwort. nil heißt Ja.
+func (h *lokal) bestaetige(ctx context.Context, text, nein string) error {
 	if !h.fragt.TryLock() {
 		return gruppen.Nein("Das Programm fragt gerade schon etwas. Beantworte zuerst sein Fenster")
 	}
 	defer h.fragt.Unlock()
 	ctx, halt := context.WithTimeout(ctx, 2*time.Minute)
 	defer halt()
-	ja, err := h.frage(ctx, "Darf die Klasse über diesen Treffpunkt auf diesen Luanti-Server?\n\nName: "+name+"\nAdresse: "+a+"\n\nSag nur Ja, wenn du das gerade selbst eingegeben hast.")
+	ja, err := h.frage(ctx, text)
 	if err != nil {
 		return gruppen.Nein("Das Programm kann hier kein Fenster zum Nachfragen öffnen. Starte es in einem Terminal, dann fragt es dort")
 	}
 	if !ja {
-		return gruppen.Nein("Der Luanti-Server wurde im Fenster des Programms nicht freigegeben")
+		return gruppen.Nein(nein)
 	}
-	l := slices.DeleteFunc(h.luanti.Ziele(), func(z luanti.Ziel) bool { return z.Adresse == a })
-	return h.setzeZiele(append(l, luanti.Ziel{Id: strings.ToLower(rand.Text()[:10]), Name: name, Adresse: a, Intern: true}))
+	return nil
+}
+
+// erlaubeProxy: Über einen Proxy läuft auch seine Anmeldung. Deshalb bestimmt ihn, wer vor dem Rechner sitzt.
+func (h *lokal) erlaubeProxy(ctx context.Context, proxy string) error {
+	return h.bestaetige(ctx, "Soll der Weg ins Internet über diesen Proxy gehen?\n\n"+proxy+"\n\nSag nur Ja, wenn du die Adresse gerade selbst eingegeben hast. Name und Passwort für den Proxy bekommt dieser Rechner.", "Der Proxy wurde im Fenster des Programms nicht erlaubt")
 }
 
 func fragen(text string) [][]string {

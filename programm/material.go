@@ -249,6 +249,7 @@ func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
 			sag(r, 400, "Das habe ich nicht verstanden")
 			return
 		}
+		http.NewResponseController(r).SetReadDeadline(time.Time{}) // der Rumpf ist da, das Herunterladen darf dauern
 		slices.Sort(x.Pfade)
 		x.Pfade = slices.Compact(x.Pfade)
 		for _, p := range x.Pfade {

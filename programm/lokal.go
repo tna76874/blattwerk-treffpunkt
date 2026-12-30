@@ -21,8 +21,8 @@ import (
 
 // lokal ist derselbe Server im Schulnetz. Browser kommen über WebRTC, weil eine https-Seite dort nichts anderes ansprechen darf.
 // Gruppen öffnet, wer an diesem Rechner sitzt: Verwaltet wird nur über http://localhost:8765. Den UDP-Port ins Schulnetz
-// öffnet er erst, wenn die Lehrkraft den Server startet oder es schon Gruppen gibt. Jede Blattwerk-Seite darf ihn benutzen,
-// egal an welcher Adresse. Ins eigene Netz reicht er dabei nichts weiter (internet/wege.go).
+// öffnet er erst, wenn die Lehrkraft den Server startet oder es schon Gruppen gibt. Steuern darf ihn nur eine Webseite, die im
+// Fenster des Programms erlaubt wurde (webseiten.go). Ins eigene Netz reicht er nichts weiter (internet/wege.go).
 type lokal struct {
 	lauf    context.Context
 	beende  context.CancelFunc
@@ -37,6 +37,10 @@ type lokal struct {
 	luanti  *luanti.Vermittler // freigegebene Luanti-Server, siehe freigabe.go
 	fragt   sync.Mutex
 	frage   func(ctx context.Context, text string) (bool, error)
+
+	seitenMu sync.Mutex
+	seiten   map[string]bool // Webseite → darf sie? Unbekannte fehlen, siehe webseiten.go
+	neins    int
 }
 
 type zustand struct {
@@ -52,7 +56,10 @@ type zustand struct {
 
 func neuLokal(ordner, udp string) *lokal {
 	lauf, beende := context.WithCancel(context.Background())
-	h := &lokal{lauf: lauf, beende: beende, wege: internet.Neu(filepath.Join(ordner, "internet.json")), ordner: ordner, udp: udp, frage: frageNach}
+	h := &lokal{lauf: lauf, beende: beende, wege: internet.Neu(filepath.Join(ordner, "internet.json")), ordner: ordner, udp: udp, frage: frageNach, seiten: map[string]bool{}}
+	for _, s := range h.ladeWebseiten() {
+		h.seiten[s] = true
+	}
 	h.luanti = luanti.Neu(h.ladeZiele())
 	return h
 }
@@ -133,14 +140,14 @@ func (h *lokal) schliesse() {
 }
 
 func (h *lokal) ServeHTTP(r http.ResponseWriter, q *http.Request) {
-	if !kopf(jede, r, q) {
+	h.besucht.Store(true)
+	if !h.darf(r, q) {
 		return
 	}
-	h.besucht.Store(true)
 	switch q.URL.Path {
 	case "/":
 		if q.Method == http.MethodPost {
-			if err := h.wege.Aendere(q); err != nil {
+			if err := h.wege.Aendere(q, h.erlaubeProxy); err != nil {
 				fehler(r, err)
 				return
 			}

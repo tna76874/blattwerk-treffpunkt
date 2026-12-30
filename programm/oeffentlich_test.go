@@ -229,3 +229,80 @@ func TestGruppen(t *testing.T) {
 		t.Error("Die Aufsicht darf im Notfall löschen", c, b)
 	}
 }
+
+// Angefangene Anmeldungen kosten den Server keinen Platz, und der Browser kann nichts daran ändern.
+func TestAnmeldungImCookie(t *testing.T) {
+	s, h, _ := aufbau(t)
+	c := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var keks *http.Cookie
+	for range 6000 {
+		r := httptest.NewRecorder()
+		s.ServeHTTP(r, httptest.NewRequest("GET", "/anmelden?zurueck="+url.QueryEscape(seite+"/")+"&pruef="+hash("g"), nil))
+		if r.Code != 302 {
+			t.Fatal(r.Code)
+		}
+		keks = r.Result().Cookies()[0]
+	}
+	holeToken(t, h)
+	l, ok := s.oeffne(keks.Value)
+	if !ok || strings.Contains(keks.Value, l.State) || len(keks.Value) > 3000 {
+		t.Fatal("Cookie", ok, len(keks.Value))
+	}
+	zurueck := func(wert, state string) int {
+		q, _ := http.NewRequest("GET", h.URL+"/rueckkehr?code=c&state="+state, nil)
+		q.AddCookie(&http.Cookie{Name: "treff_anmeldung", Value: wert})
+		a, err := c.Do(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Body.Close()
+		return a.StatusCode
+	}
+	if zurueck(keks.Value, "anderer") != 400 || zurueck(keks.Value[:len(keks.Value)-2]+"AA", l.State) != 400 || zurueck("", l.State) != 400 {
+		t.Error("veränderte Anmeldung angenommen")
+	}
+	s.jetzt = func() time.Time { return time.Now().Add(anmeldezeit + time.Minute) }
+	if zurueck(keks.Value, l.State) != 400 {
+		t.Error("abgelaufene Anmeldung angenommen")
+	}
+}
+
+func TestAdresse(t *testing.T) {
+	s := &oeffentlich{}
+	for x, soll := range map[string]string{"203.0.113.7:5": "203.0.113.7", "[::ffff:203.0.113.7]:5": "203.0.113.7", "[2001:db8:1:2:3::4]:5": "2001:db8:1:2::/64", "[2001:db8:1:2:ffff::9]:5": "2001:db8:1:2::/64"} {
+		q := httptest.NewRequest("GET", "/ws", nil)
+		if q.RemoteAddr = x; s.adresse(q) != soll {
+			t.Error(x, s.adresse(q))
+		}
+	}
+}
+
+// Ohne Ausweis gibt es nur einen Teil der Plätze. Wer sich ausweist, macht seinen wieder frei.
+func TestPlaetzeFuerFremde(t *testing.T) {
+	s, h, _ := aufbau(t)
+	waehle := func() (*websocket.Conn, error) {
+		c, _, err := websocket.Dial(t.Context(), strings.Replace(h.URL, "http", "ws", 1)+"/ws", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {seite}}})
+		return c, err
+	}
+	s.mu.Lock()
+	s.fremde["127.0.0.1"] = maxFremdeJe - 1
+	s.mu.Unlock()
+	c, err := waehle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := waehle(); err == nil {
+		t.Error("zu viele ohne Ausweis")
+	}
+	c.CloseNow()
+	for range 50 {
+		s.mu.Lock()
+		n := s.fremde["127.0.0.1"]
+		s.mu.Unlock()
+		if n == maxFremdeJe-1 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("Platz blieb belegt")
+}

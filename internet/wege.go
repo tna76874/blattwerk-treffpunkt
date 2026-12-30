@@ -3,7 +3,6 @@ package internet
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -72,7 +71,7 @@ func neu() *Wege {
 			return errAnmeldung
 		}
 		if a.StatusCode != 200 {
-			return Nein{502, fmt.Sprintf("Der Proxy lässt diesen Server nicht zu (Antwort %d)", a.StatusCode)}
+			return Nein{502, "Der Proxy lässt diesen Server nicht zu"}
 		}
 		return nil
 	}
@@ -81,7 +80,7 @@ func neu() *Wege {
 }
 
 var netze = func() (l []netip.Prefix) {
-	for _, s := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15", "240.0.0.0/4", "64:ff9b::/96", "::/96"} {
+	for _, s := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15", "240.0.0.0/4", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16", "::/96"} {
 		l = append(l, netip.MustParsePrefix(s))
 	}
 	return

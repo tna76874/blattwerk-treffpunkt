@@ -10,6 +10,7 @@
 package gruppen
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
@@ -18,6 +19,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -35,6 +37,10 @@ const (
 	MaxPaket = 1_500_000
 	wartend  = 512 // Pakete, die auf einen langsamen Browser warten dürfen
 	maxStau  = 12_000_000
+	// Ohne Ausweis gilt weniger: Wer nur anklopft oder umzieht, darf den Speicher nicht füllen.
+	fremdStau   = 2_000_000
+	fremdPaket  = 20_000     // vor dem Ausweis, außer beim Umzug
+	fremdGesamt = 64_000_000 // alle Umzüge zusammen
 )
 
 type gruppe struct {
@@ -44,15 +50,17 @@ type gruppe struct {
 	Seit      int64             `json:"seit,omitempty"`
 	Gesperrt  []string          `json:"gesperrt,omitempty"`
 	Geloescht int64             `json:"geloescht,omitempty"`
-	Marken    map[string]*marke `json:"marken,omitempty"` // versiegelte Zettel, siehe marke.go
-	Spiel     *spiel            `json:"spiel,omitempty"`  // Luanti-Server, siehe luanti.go
-	Heute     map[string]*heute `json:"heute,omitempty"`  // Kennung → Spielzeit, siehe zeiten.go
+	Quittung  []byte            `json:"quittung,omitempty"` // Schlüssel und Unterschrift der Leitung unter das Löschen, siehe loesche
+	Marken    map[string]*marke `json:"marken,omitempty"`   // versiegelte Zettel, siehe marke.go
+	Spiel     *spiel            `json:"spiel,omitempty"`    // Luanti-Server, siehe luanti.go
+	Heute     map[string]*heute `json:"heute,omitempty"`    // Kennung → Spielzeit, siehe zeiten.go
 	da        map[int64]*leitung
 	spieler   map[string]*spieler
 	anlaeufe  map[string][]time.Time
 }
 
-// Server hält alle Gruppen. Sein Name steht in jeder Unterschrift: Was für einen gilt, lässt sich bei keinem anderen einlösen.
+// Server hält alle Gruppen. Sein Name steht in jeder Unterschrift, mit der sich jemand ausweist oder etwas verlangt: Was für einen gilt,
+// lässt sich bei keinem anderen einlösen. Ausnahmen sind der Pass, der allein nichts öffnet, und die Quittung über das Löschen.
 // Im Internet ist er die Domain, im Schulnetz der Fingerabdruck des Ausweises (Paket direkt).
 type Server struct {
 	mu      sync.Mutex
@@ -152,13 +160,18 @@ func (s *Server) Auf(wer string, pub, zeichen []byte) (string, error) {
 	defer s.mu.Unlock()
 	id, w := Kennung(pub), s.werHash(wer)
 	if g := s.alle[id]; g != nil {
-		if g.Geloescht > 0 {
+		if g.Geloescht > 0 && (g.Quittung != nil || g.Wer != w) {
 			return "", Nein("Diese Gruppe wurde gelöscht. Leg eine neue an")
 		}
-		if g.Wer != w {
+		if g.Geloescht > 0 { // nur geschlossen, ohne Unterschrift: Wer das war, darf sie wieder öffnen, die Geräte haben noch alles
+			g = nil
+		}
+		if g != nil && g.Wer != w {
 			return "", Nein("Diese Gruppe hat schon jemand anderes geöffnet")
 		}
-		return id, nil
+		if g != nil {
+			return id, nil
+		}
 	}
 	n := 0
 	for _, g := range s.alle {
@@ -194,42 +207,64 @@ func (s *Server) Liste(wer string, aufsicht bool) []Uebersicht {
 	return l
 }
 
-// Loesche beendet eine Gruppe für alle: Verbundene erfahren es sofort, andere bei der nächsten Verbindung.
-func (s *Server) Loesche(wer string, aufsicht bool, id string) error {
+// Loesche beendet eine Gruppe an diesem Server. Mit Quittung löschen alle Geräte ihre Daten dazu, sonst behalten sie sie.
+func (s *Server) Loesche(wer string, aufsicht bool, id string, quittung []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	g := s.alle[id]
-	if g == nil || g.Geloescht > 0 || !aufsicht && g.Wer != s.werHash(wer) {
+	g, w := s.alle[id], s.werHash(wer)
+	if g == nil || g.Geloescht > 0 || !aufsicht && g.Wer != w {
 		return Nein("Diese Gruppe gibt es hier nicht")
 	}
-	return s.loesche(g)
+	if len(quittung) > 0 && !s.quittiert(g, quittung) {
+		return Nein("Diese Unterschrift gehört nicht zu der Gruppe")
+	}
+	oeffner := ""
+	if g.Wer == w {
+		oeffner = w
+	}
+	return s.loesche(g, quittung, oeffner)
 }
 
-func (s *Server) loesche(g *gruppe) error {
-	neu := &gruppe{Id: g.Id, Geloescht: s.Jetzt().UnixMilli(), da: map[int64]*leitung{}}
+// quittiert: Hat die Leitung das Löschen unterschrieben? Browser glauben dem Server allein nicht, dass eine Gruppe gelöscht ist. Sie prüfen
+// dieselbe Quittung noch einmal: den Schlüssel gegen die Kennung der Gruppe, dann die Unterschrift.
+func (s *Server) quittiert(g *gruppe, q []byte) bool {
+	const n = ed25519.PublicKeySize
+	return len(q) == n+ed25519.SignatureSize && bytes.Equal(q[:n], g.Pub) && s.stimmt(q[:n], q[n:], "geloescht", g.Id)
+}
+
+// loesche: Ohne Quittung darf oeffner die Gruppe wieder öffnen.
+func (s *Server) loesche(g *gruppe, quittung []byte, oeffner string) error {
+	if len(quittung) == 0 {
+		quittung = nil
+	} else {
+		oeffner = "" // endgültig
+	}
+	neu := &gruppe{Id: g.Id, Geloescht: s.Jetzt().UnixMilli(), Quittung: quittung, Wer: oeffner, da: map[int64]*leitung{}}
 	if err := s.sichere(neu); err != nil {
 		return err
 	}
 	s.trenneSpieler(g, func(*spieler) bool { return true })
 	for _, l := range g.da {
 		l.gruppe = nil
-		l.sag(meldung{T: "geloescht"})
+		l.sag(meldung{T: "geloescht", Quittung: quittung})
 		l.schluss()
 	}
 	return nil
 }
 
 // Stand sagt nur, ob es die Gruppe gibt. „weg“ heißt ausdrücklich gelöscht; Unbekanntes ist kein Grund, Daten zu löschen.
-func (s *Server) Stand(id string) string {
+func (s *Server) Stand(id string) string { t, _ := s.stand(id); return t }
+
+func (s *Server) stand(id string) (string, []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch g := s.alle[id]; {
 	case g == nil:
-		return "unbekannt"
+		return "unbekannt", nil
 	case g.Geloescht > 0:
-		return "weg"
+		return "weg", g.Quittung
 	}
-	return "da"
+	return "da", nil
 }
 
 // ---- Verbindungen
@@ -258,6 +293,8 @@ type meldung struct {
 	Ok    bool            `json:"ok,omitempty"`
 	Was   string          `json:"was,omitempty"`
 	P     []string        `json:"p,omitempty"`
+
+	Quittung []byte `json:"quittung,omitempty"`
 }
 type wer struct {
 	Nr int64  `json:"nr"`
@@ -282,6 +319,8 @@ type eingang struct {
 	Was     string          `json:"was"`
 	Inhalt  string          `json:"inhalt"`
 	P       [][]byte        `json:"p"`
+
+	Quittung []byte `json:"quittung"`
 }
 
 type leitung struct {
@@ -289,7 +328,9 @@ type leitung struct {
 	id     string
 	gruppe *gruppe
 	raus   chan []byte
-	stau   atomic.Int64 // wartende Bytes
+	stau   atomic.Int64  // wartende Bytes
+	grenze atomic.Int64  // so viele dürfen es sein
+	uhren  []*time.Timer // werden angehalten, wenn die Leitung endet, sonst halten sie sie im Speicher fest
 	zu     chan struct{}
 	einm   sync.Once
 
@@ -303,8 +344,13 @@ type leitung struct {
 }
 
 func neueLeitung() *leitung {
-	return &leitung{raus: make(chan []byte, wartend), zu: make(chan struct{}), klopfende: map[int64]*leitung{}}
+	l := &leitung{raus: make(chan []byte, wartend), zu: make(chan struct{}), klopfende: map[int64]*leitung{}}
+	l.grenze.Store(fremdStau)
+	return l
 }
+
+// nach ruft f, falls es die Leitung dann noch gibt. Das Schloss des Servers muss zu sein.
+func (l *leitung) nach(d time.Duration, f func()) { l.uhren = append(l.uhren, time.AfterFunc(d, f)) }
 
 func (l *leitung) schluss() { l.einm.Do(func() { close(l.zu) }) }
 func (l *leitung) sag(m meldung) {
@@ -312,7 +358,7 @@ func (l *leitung) sag(m meldung) {
 	if err != nil {
 		return
 	}
-	if l.stau.Add(int64(len(b))) > maxStau {
+	if l.stau.Add(int64(len(b))) > l.grenze.Load() {
 		l.schluss() // liest nicht mehr mit
 		return
 	}
@@ -327,6 +373,11 @@ func (l *leitung) sag(m meldung) {
 func (s *Server) Bediene(k Kanal) {
 	l := neueLeitung()
 	fertig := make(chan struct{})
+	defer func() { // ein Fehler bei einer Verbindung darf nicht alle anderen mitreißen
+		if x := recover(); x != nil {
+			fmt.Println("Eine Verbindung brach mit einem Fehler ab:", x)
+		}
+	}()
 	defer func() { // die letzte Meldung soll noch ankommen, bevor der Aufrufer schließt
 		s.weg(l)
 		select {
@@ -385,11 +436,17 @@ func (s *Server) Bediene(k Kanal) {
 		}
 		guthab--
 		var e eingang
-		if len(b) > MaxPaket || json.Unmarshal(b, &e) != nil {
+		if len(b) > MaxPaket || !drin && l.umzug == nil && len(b) > fremdPaket || json.Unmarshal(b, &e) != nil {
 			return
 		}
+		if e.T == "marke" && e.Marke != "" { // schreibt auf die Platte, während alle warten: auf Dauer höchstens zehn je Sekunde
+			if guthab -= 30; guthab < 0 {
+				time.Sleep(time.Duration(-guthab / 300 * float64(time.Second)))
+			}
+		}
 		if !drin && e.T == "stand" { // ohne Ausweis: Gibt es die Gruppe noch? Danach fragen Browser, die nur noch Geheimtext haben.
-			l.sag(meldung{T: "stand", F: s.Stand(e.Gruppe)})
+			t, q := s.stand(e.Gruppe)
+			l.sag(meldung{T: "stand", F: t, Quittung: q})
 			continue
 		}
 		if !drin && l.nr == 0 && e.T == "umzug" {
@@ -425,6 +482,10 @@ func (s *Server) Bediene(k Kanal) {
 			}
 			drin = true
 			frist.Stop()
+			l.grenze.Store(maxStau)
+			if x, ok := k.(interface{ Drin() }); ok {
+				x.Drin()
+			}
 			continue
 		}
 		if err := s.nimm(l, nonce, e); err != nil {
@@ -441,7 +502,7 @@ func (s *Server) herein(l *leitung, nonce string, e eingang) error {
 		return Nein("Diese Gruppe kennt der Server nicht")
 	}
 	if g.Geloescht > 0 {
-		l.sag(meldung{T: "geloescht"})
+		l.sag(meldung{T: "geloescht", Quittung: g.Quittung})
 		return errors.New("gelöscht")
 	}
 	if e.T != "hallo" || len(e.Id) < 16 || len(e.Id) > 40 ||
@@ -522,7 +583,10 @@ func (s *Server) nimm(l *leitung, nonce string, e eingang) error {
 		if !s.stimmt(g.Pub, e.Zeichen, "loesche", s.name, nonce, g.Id) {
 			return errors.New("Das darf nur die Leitung")
 		}
-		if s.loesche(g) != nil {
+		if len(e.Quittung) > 0 && !s.quittiert(g, e.Quittung) {
+			return errors.New("Unbrauchbare Quittung")
+		}
+		if s.loesche(g, e.Quittung, g.Wer) != nil {
 			return errors.New("Das hat nicht geklappt")
 		}
 		return nil
@@ -534,6 +598,10 @@ func (s *Server) weg(l *leitung) {
 	l.schluss()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, u := range l.uhren {
+		u.Stop()
+	}
+	l.uhren = nil
 	s.umzugWeg(l)
 	s.schliesseTuer(l)
 	if l.bei != nil {

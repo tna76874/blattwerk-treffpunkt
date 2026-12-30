@@ -32,8 +32,8 @@ func (s *Server) oeffneTuer(l *leitung, nonce string, e eingang) error {
 		if len(s.tueren) >= maxTueren {
 			return errors.New("Gerade sind zu viele Türen offen")
 		}
-		for bis := 100; ; bis = min(bis*2, 100000) { // kurz, solange wenige offen sind
-			if nr = strconv.Itoa(10 + rand.IntN(bis-10)); s.tueren[nr] == nil {
+		for bis := 10_000; ; bis = min(bis*2, 100_000) { // vierstellig, solange es geht: Kürzere fände ein Fremder schnell und könnte sie blockieren
+			if nr = strconv.Itoa(1000 + rand.IntN(bis-1000)); s.tueren[nr] == nil {
 				break
 			}
 		}
@@ -70,7 +70,7 @@ func (s *Server) klopfe(l *leitung, e eingang) error {
 		s.nr++
 		l.nr, l.bei = s.nr, h
 		h.klopfende[l.nr] = l
-		time.AfterFunc(klopfzeit, l.schluss)
+		l.nach(klopfzeit, l.schluss)
 	}
 	if l.pakete++; l.pakete > klopfpakete || len(e.D) > klopfgroesse || l.bei.klopfende[l.nr] != l {
 		return errors.New("zu viel")

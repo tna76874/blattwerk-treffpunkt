@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -134,4 +136,55 @@ func TestUmzugKommtNirgendsHinein(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("bleibt offen")
 	}
+}
+
+// Ein Gerät, das nicht mitliest, füllt den Speicher nicht: weder während des Umzugs noch danach.
+func TestUmzugHaeltKeinenSpeicherFest(t *testing.T) {
+	s, _, _ := umzugServer(t)
+	vorher := belegt()
+	for range 15 {
+		alt, neu := &rohr{hin: make(chan []byte), her: make(chan []byte, 3), zu: make(chan struct{}), echt: true}, &rohr{hin: make(chan []byte), her: make(chan []byte, 50), zu: make(chan struct{}), echt: true}
+		go s.Bediene(alt)
+		alt.hoer(t, "frage")
+		alt.sag(zug{"t": "umzug", "was": "auf"})
+		tuer := will(t, alt, "tuer").Id
+		go s.Bediene(neu)
+		neu.hoer(t, "frage")
+		neu.sag(zug{"t": "umzug", "was": "an", "id": tuer})
+		will(t, neu, "da")
+		will(t, alt, "da")
+		for i := 0; i < 12; i++ { // alt liest nicht mehr
+			b, _ := json.Marshal(zug{"t": "umzug", "was": "p", "d": strings.Repeat("x", 1_000_000)})
+			select {
+			case neu.hin <- b:
+			case <-neu.zu:
+				i = 99
+			case <-time.After(3 * time.Second):
+				i = 99
+			}
+		}
+		alt.Schliesse()
+		neu.Schliesse()
+	}
+	for range 100 {
+		s.mu.Lock()
+		n := len(s.umzuege)
+		s.mu.Unlock()
+		if n == 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(3 * time.Second) // so lange wartet das Rohr der Tests auf einen Leser
+	if n := belegt() - vorher; n > 5_000_000 {
+		t.Errorf("%d Bytes bleiben belegt", n)
+	}
+}
+
+func belegt() int64 {
+	var m runtime.MemStats
+	runtime.GC()
+	runtime.GC()
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc)
 }

@@ -218,7 +218,7 @@ func TestProxyMitAnmeldung(t *testing.T) {
 	setz := func(j string) Zustand {
 		q := httptest.NewRequest("POST", "/", strings.NewReader(j))
 		q.Header.Set("Content-Type", "application/json")
-		if err := w.Aendere(q); err != nil {
+		if err := w.Aendere(q, func(context.Context, string) error { return nil }); err != nil {
 			t.Error(j, err)
 		}
 		return w.Zustand()

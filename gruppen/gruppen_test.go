@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -208,14 +209,20 @@ func TestAuf(t *testing.T) {
 }
 
 func TestLoeschenErreichtAlle(t *testing.T) {
-	for _, weg := range []string{"lehrer", "aufsicht", "schluessel"} {
+	for _, weg := range []string{"lehrer", "lehrer mit quittung", "aufsicht", "schluessel"} {
 		t.Run(weg, func(t *testing.T) {
 			r, x := aufbau(t)
 			w, a := schluessel(1), schluessel(2)
 			g, _ := r.Auf("lehrer", pub(w), zeichne(w, "auf", domain))
 			k, _, n := rein(t, r, w, a, g, anna)
-			if r.Loesche("fremder", false, g) == nil {
+			if r.Loesche("fremder", false, g, nil) == nil {
 				t.Fatal("Fremde dürfen nicht löschen")
+			}
+			quittung, endgueltig := append(slices.Clone(pub(w)), zeichne(w, "geloescht", g)...), strings.Contains("lehrer mit quittung schluessel", weg) && weg != "lehrer"
+			for _, q := range [][]byte{quittung[:40], append(slices.Clone(pub(a)), zeichne(a, "geloescht", g)...), append(slices.Clone(pub(w)), zeichne(w, "geloescht", "andere")...)} {
+				if r.Loesche("lehrer", false, g, q) == nil {
+					t.Fatal("falsche Quittung angenommen")
+				}
 			}
 			k.sag(map[string]any{"t": "loesche", "zeichen": zeichne(a, "loesche", domain, n, g)})
 			if m := <-k.her; !bytes.Contains(m, []byte("fehler")) {
@@ -223,13 +230,21 @@ func TestLoeschenErreichtAlle(t *testing.T) {
 			}
 			switch weg {
 			case "lehrer":
-				r.Loesche("lehrer", false, g)
+				r.Loesche("lehrer", false, g, nil)
+			case "lehrer mit quittung":
+				r.Loesche("lehrer", false, g, quittung)
 			case "aufsicht":
-				r.Loesche("chefin", true, g)
+				r.Loesche("chefin", true, g, nil)
 			case "schluessel":
-				k.sag(map[string]any{"t": "loesche", "zeichen": zeichne(w, "loesche", domain, n, g)})
+				k.sag(map[string]any{"t": "loesche", "zeichen": zeichne(w, "loesche", domain, n, g), "quittung": quittung})
 			}
-			k.hoer(t, "geloescht")
+			stimmt := func(q []byte) {
+				t.Helper()
+				if endgueltig != bytes.Equal(q, quittung) || !endgueltig && q != nil {
+					t.Errorf("Quittung %x", q)
+				}
+			}
+			stimmt(k.hoer(t, "geloescht").Quittung)
 			r2, err := Oeffne(x, domain) // nach einem Neustart
 			if err != nil {
 				t.Fatal(err)
@@ -239,12 +254,20 @@ func TestLoeschenErreichtAlle(t *testing.T) {
 			}
 			spaet := wahl(r2)
 			spaet.sag(hallo(w, a, g, anna, spaet.hoer(t, "frage").Nonce))
-			spaet.hoer(t, "geloescht")
-			if _, err := r2.Auf("lehrer", pub(w), zeichne(w, "auf", domain)); err == nil {
-				t.Fatal("Gelöschtes ließ sich wieder öffnen")
-			}
-			if y := r2.alle[g]; y.Pub != nil || y.Wer != "" || y.Gesperrt != nil {
+			stimmt(spaet.hoer(t, "geloescht").Quittung)
+			nur := wahl(r2)
+			nur.hoer(t, "frage")
+			nur.sag(map[string]any{"t": "stand", "gruppe": g})
+			stimmt(nur.hoer(t, "stand").Quittung)
+			if y := r2.alle[g]; y.Pub != nil || (y.Wer != "") != (weg == "lehrer") || y.Gesperrt != nil {
 				t.Fatal("Nach dem Löschen bleibt zu viel übrig")
+			}
+			// Wieder öffnen kann nur, wer selbst ohne Unterschrift geschlossen hat.
+			if _, err := r2.Auf("anderer", pub(w), zeichne(w, "auf", domain)); err == nil {
+				t.Fatal("Jemand anderes hat sie wieder geöffnet")
+			}
+			if _, err := r2.Auf("lehrer", pub(w), zeichne(w, "auf", domain)); (err == nil) != (weg == "lehrer") {
+				t.Fatal("Wieder öffnen", err)
 			}
 		})
 	}
@@ -369,6 +392,19 @@ func TestStandOhneAusweis(t *testing.T) {
 	}
 	frage(g, "da")
 	frage("nie", "unbekannt")
-	r.Loesche("lehrer", false, g)
+	r.Loesche("lehrer", false, g, nil)
 	frage(g, "weg")
+}
+
+// Wer sich nicht ausweist, darf vorher nichts Großes schicken.
+func TestGrossesOhneAusweis(t *testing.T) {
+	r, _ := aufbau(t)
+	k := wahl(r)
+	k.hoer(t, "frage")
+	k.sag(map[string]any{"t": "stand", "gruppe": strings.Repeat("x", fremdPaket)})
+	select {
+	case <-k.zu:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Verbindung blieb offen")
+	}
 }

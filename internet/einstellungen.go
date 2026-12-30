@@ -1,6 +1,7 @@
 package internet
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -54,12 +55,13 @@ func (g *Wege) Zustand() Zustand {
 	return z
 }
 
-// istJSON zwingt den Browser zur Vorabfrage: Fremde Webseiten können so nichts auslösen.
+// IstJSON zwingt den Browser zur Vorabfrage, und die bekommt nur eine erlaubte Webseite beantwortet.
 func IstJSON(q *http.Request) bool {
 	return strings.HasPrefix(q.Header.Get("Content-Type"), "application/json")
 }
 
-func (g *Wege) Aendere(q *http.Request) error {
+// Aendere übernimmt eine Einstellung. Einen neuen Proxy von Hand muss erlaubt bestätigen.
+func (g *Wege) Aendere(q *http.Request, erlaubt func(ctx context.Context, proxy string) error) error {
 	if !IstJSON(q) {
 		return Nein{415, "JSON erwartet"}
 	}
@@ -80,6 +82,20 @@ func (g *Wege) Aendere(q *http.Request) error {
 		}
 		g.anmelden(host, *w.Name, w.Passwort)
 		return nil
+	}
+	if w.Art == "hand" {
+		u, err := leseProxy(strings.TrimSpace(w.Adresse))
+		if err != nil {
+			return Nein{400, err.Error()}
+		}
+		g.mu.Lock()
+		neu := g.hand == nil || g.hand.Scheme != u.Scheme || g.hand.Host != u.Host
+		g.mu.Unlock()
+		if neu {
+			if err := erlaubt(q.Context(), u.Scheme+"://"+u.Host); err != nil {
+				return err
+			}
+		}
 	}
 	if err := g.waehle(w.Art, w.Adresse); err != nil {
 		return Nein{400, err.Error()}

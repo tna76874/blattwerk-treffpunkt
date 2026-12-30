@@ -20,7 +20,8 @@ import (
 	"time"
 )
 
-// webseite öffnet das Programm, wenn noch keine Blattwerk-Seite auf es wartet. Benutzen darf es jede. Eine Adresse ist nicht
+// webseite öffnet das Programm, wenn noch keine Blattwerk-Seite auf es wartet. Diese Adresse darf es steuern, jede andere erst nach
+// einem Ja im Fenster (webseiten.go). Eine Adresse ist nicht
 // eingebaut: Sie kommt beim Bauen mit -ldflags "-X main.webseite=https://meine.seite" oder beim Start mit -webseite. Ohne sie
 // öffnet das Programm nichts und sagt, wie es weitergeht.
 var webseite = ""
@@ -68,6 +69,7 @@ func starteLokal() {
 	}
 	port := strconv.Itoa(*anschluss)
 	h := neuLokal(*ordner, strconv.Itoa(*udp))
+	h.erlaube(*seite)
 	weiter, einstellungen := hinweis(*seite)
 	konsole := inKonsole()
 	l, err := net.Listen("tcp", "127.0.0.1:"+port)

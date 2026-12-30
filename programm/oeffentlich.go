@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -11,6 +13,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -34,6 +37,8 @@ const (
 	anmeldezeit                = 10 * time.Minute
 	leitzeit                   = 12 * time.Hour
 	maxLeitungen, maxJeAdresse = 3000, 1000 // hinter einer Schule steckt oft nur eine Adresse
+	maxFremde, maxFremdeJe     = 1000, 300  // davon ohne Ausweis: gerade am Verbinden, bei der Einwahl oder beim Umzug
+	rumpffrist                 = 10 * time.Second
 )
 
 // oeffentlich ist der Server im Internet: Browser kommen über WebSocket, Gruppen öffnet, wer sich mit OIDC anmeldet.
@@ -51,16 +56,20 @@ type oeffentlich struct {
 	jetzt    func() time.Time
 
 	mu        sync.Mutex
-	laeufe    map[string]lauf      // state → Anmeldung unterwegs
 	scheine   map[string]schein    // einmal gültig, holt die Website gegen ein Token ab
 	tokens    map[string]anmeldung // Hash des Tokens
 	leitungen map[string]int       // Verbindungen je Adresse
 	summe     int
+	fremde    map[string]int // davon ohne Ausweis
+	fremd     int
+	siegel    cipher.AEAD // verschließt laufende Anmeldungen im Cookie, gilt bis zum Neustart
 }
 
+// lauf ist eine Anmeldung, die gerade unterwegs ist. Sie steckt verschlossen im Cookie des Browsers: So kann niemand den Server mit
+// angefangenen Anmeldungen füllen.
 type lauf struct {
-	zurueck, pruef, nonce, beweis string
-	bis                           time.Time
+	State, Zurueck, Pruef, Nonce, Beweis string
+	Bis                                  time.Time
 }
 type schein struct {
 	pruef string
@@ -84,17 +93,16 @@ func hash(s string) string {
 }
 
 func neuOeffentlich(g *gruppen.Server, seiten, wer []string) *oeffentlich {
-	return &oeffentlich{gruppen: g, seiten: seiten, leitung: wer, jetzt: time.Now, sicher: true, laeufe: map[string]lauf{}, scheine: map[string]schein{}, tokens: map[string]anmeldung{}, leitungen: map[string]int{}}
+	k := make([]byte, 32)
+	rand.Read(k)
+	b, _ := aes.NewCipher(k)
+	siegel, _ := cipher.NewGCM(b)
+	return &oeffentlich{siegel: siegel, fremde: map[string]int{}, gruppen: g, seiten: seiten, leitung: wer, jetzt: time.Now, sicher: true, scheine: map[string]schein{}, tokens: map[string]anmeldung{}, leitungen: map[string]int{}}
 }
 
 // raeumeAuf entfernt Abgelaufenes, das Schloss muss zu sein.
 func (s *oeffentlich) raeumeAuf() {
 	j := s.jetzt()
-	for k, x := range s.laeufe {
-		if j.After(x.bis) {
-			delete(s.laeufe, k)
-		}
-	}
 	for k, x := range s.scheine {
 		if j.After(x.bis) {
 			delete(s.scheine, k)
@@ -120,6 +128,10 @@ func (s *oeffentlich) wer(q *http.Request) (anmeldung, bool) {
 
 func (s *oeffentlich) ServeHTTP(r http.ResponseWriter, q *http.Request) {
 	r.Header().Set("Referrer-Policy", "no-referrer")
+	r.Header().Set("X-Content-Type-Options", "nosniff")
+	if q.Method != http.MethodGet { // wer den Rumpf nie zu Ende schickt, hält sonst die Verbindung offen
+		http.NewResponseController(r).SetReadDeadline(time.Now().Add(rumpffrist))
+	}
 	switch q.URL.Path {
 	case "/gesund":
 		sag(r, 200, "ok")
@@ -178,46 +190,52 @@ func (s *oeffentlich) ServeHTTP(r http.ResponseWriter, q *http.Request) {
 func (s *oeffentlich) anmelden(r http.ResponseWriter, q *http.Request) {
 	z, err := url.Parse(q.URL.Query().Get("zurueck"))
 	pruef := q.URL.Query().Get("pruef")
-	if err != nil || !slices.Contains(s.seiten, z.Scheme+"://"+z.Host) || len(pruef) != 43 {
+	if err != nil || !slices.Contains(s.seiten, z.Scheme+"://"+z.Host) || len(pruef) != 43 || len(z.String()) > 1000 {
 		sag(r, 400, "Diese Webseite darf den Server nicht benutzen")
 		return
 	}
 	z.Fragment, z.RawQuery, z.User = "", "", nil
-	state, l := geheim(), lauf{z.String(), pruef, geheim(), oauth2.GenerateVerifier(), s.jetzt().Add(anmeldezeit)}
-	s.mu.Lock()
-	s.raeumeAuf()
-	voll := len(s.laeufe) > 5000
-	if !voll {
-		s.laeufe[state] = l
+	l := lauf{geheim(), z.String(), pruef, geheim(), oauth2.GenerateVerifier(), s.jetzt().Add(anmeldezeit)}
+	http.SetCookie(r, &http.Cookie{Name: "treff_anmeldung", Value: s.verschliesse(l), Path: "/rueckkehr", MaxAge: int(anmeldezeit.Seconds()), HttpOnly: true, Secure: s.sicher, SameSite: http.SameSiteLaxMode})
+	http.Redirect(r, q, s.oauth.AuthCodeURL(l.State, oidc.Nonce(l.Nonce), oauth2.S256ChallengeOption(l.Beweis)), http.StatusFound)
+}
+
+func (s *oeffentlich) verschliesse(l lauf) string {
+	b, _ := json.Marshal(l)
+	n := make([]byte, s.siegel.NonceSize())
+	rand.Read(n)
+	return base64.RawURLEncoding.EncodeToString(s.siegel.Seal(n, n, b, nil))
+}
+
+func (s *oeffentlich) oeffne(t string) (l lauf, ok bool) {
+	b, err := base64.RawURLEncoding.DecodeString(t)
+	if n := s.siegel.NonceSize(); err == nil && len(b) > n {
+		if b, err = s.siegel.Open(nil, b[:n], b[n:], nil); err == nil {
+			return l, json.Unmarshal(b, &l) == nil && s.jetzt().Before(l.Bis)
+		}
 	}
-	s.mu.Unlock()
-	if voll {
-		sag(r, 503, "Gerade melden sich zu viele an")
-		return
-	}
-	http.SetCookie(r, &http.Cookie{Name: "treff_anmeldung", Value: hash(state), Path: "/rueckkehr", MaxAge: int(anmeldezeit.Seconds()), HttpOnly: true, Secure: s.sicher, SameSite: http.SameSiteLaxMode})
-	http.Redirect(r, q, s.oauth.AuthCodeURL(state, oidc.Nonce(l.nonce), oauth2.S256ChallengeOption(l.beweis)), http.StatusFound)
+	return l, false
 }
 
 func (s *oeffentlich) rueckkehr(r http.ResponseWriter, q *http.Request) {
-	state := q.URL.Query().Get("state")
-	s.mu.Lock()
-	l, da := s.laeufe[state]
-	delete(s.laeufe, state)
-	s.mu.Unlock()
-	c, err := q.Cookie("treff_anmeldung")
-	if !da || s.jetzt().After(l.bis) || err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(hash(state))) != 1 {
+	var l lauf
+	da := false
+	if c, err := q.Cookie("treff_anmeldung"); err == nil {
+		l, da = s.oeffne(c.Value)
+	}
+	http.SetCookie(r, &http.Cookie{Name: "treff_anmeldung", Path: "/rueckkehr", MaxAge: -1, HttpOnly: true, Secure: s.sicher, SameSite: http.SameSiteLaxMode}) // gilt nur einmal
+	if !da || subtle.ConstantTimeCompare([]byte(l.State), []byte(q.URL.Query().Get("state"))) != 1 {
 		sag(r, 400, "Die Anmeldung ist abgelaufen. Geh zurück zu Blattwerk und fang noch einmal an")
 		return
 	}
 	zurueck := func(k, v string) {
-		http.Redirect(r, q, l.zurueck+"#/treffpunkt?"+k+"="+url.QueryEscape(v), http.StatusFound)
+		http.Redirect(r, q, l.Zurueck+"#/treffpunkt?"+k+"="+url.QueryEscape(v), http.StatusFound)
 	}
 	wer, err := s.pruefe(q.Context(), q.URL.Query().Get("code"), l)
 	if err != nil {
 		var n gruppen.Nein
 		if !errors.As(err, &n) {
-			fmt.Println("Anmeldung:", err)
+			fmt.Println("Anmeldung:", kurz(err))
 			n = "Die Anmeldung hat nicht geklappt"
 		}
 		zurueck("fehler", string(n))
@@ -225,9 +243,22 @@ func (s *oeffentlich) rueckkehr(r http.ResponseWriter, q *http.Request) {
 	}
 	k := geheim()
 	s.mu.Lock()
-	s.scheine[hash(k)] = schein{l.pruef, wer, s.jetzt().Add(time.Minute)}
+	s.scheine[hash(k)] = schein{l.Pruef, wer, s.jetzt().Add(time.Minute)}
 	s.mu.Unlock()
 	zurueck("schein", k)
+}
+
+// kurz lässt weg, was der Anmeldedienst über eine Person mitschickt.
+func kurz(err error) string {
+	var a *oauth2.RetrieveError
+	if errors.As(err, &a) {
+		return "Der Anmeldedienst lehnt ab: " + a.ErrorCode
+	}
+	t := err.Error()
+	if len(t) > 200 {
+		t = t[:200] + " …"
+	}
+	return t
 }
 
 func (s *oeffentlich) pruefe(ctx context.Context, code string, l lauf) (w anmeldung, err error) {
@@ -236,7 +267,7 @@ func (s *oeffentlich) pruefe(ctx context.Context, code string, l lauf) (w anmeld
 	}
 	ctx, halt := context.WithTimeout(ctx, 20*time.Second)
 	defer halt()
-	t, err := s.oauth.Exchange(ctx, code, oauth2.VerifierOption(l.beweis))
+	t, err := s.oauth.Exchange(ctx, code, oauth2.VerifierOption(l.Beweis))
 	if err != nil {
 		return w, err
 	}
@@ -245,7 +276,7 @@ func (s *oeffentlich) pruefe(ctx context.Context, code string, l lauf) (w anmeld
 	if err != nil {
 		return w, err
 	}
-	if subtle.ConstantTimeCompare([]byte(id.Nonce), []byte(l.nonce)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(id.Nonce), []byte(l.Nonce)) != 1 {
 		return w, errors.New("falsche Nonce")
 	}
 	var a struct {
@@ -294,8 +325,7 @@ func (s *oeffentlich) einloesen(r http.ResponseWriter, q *http.Request) {
 		Schein string `json:"schein"`
 		Geheim string `json:"geheim"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(r, q.Body, 2000)).Decode(&x) != nil {
-		sag(r, 400, "Das habe ich nicht verstanden")
+	if !liesJSON(r, q, &x) {
 		return
 	}
 	s.mu.Lock()
@@ -314,7 +344,20 @@ func (s *oeffentlich) einloesen(r http.ResponseWriter, q *http.Request) {
 
 // ---- Gäste
 
+// adresse, von der jemand kommt. Ein IPv6-Anschluss hat unzählige, deshalb zählt dort das Netz.
 func (s *oeffentlich) adresse(q *http.Request) string {
+	a, err := netip.ParseAddr(s.genau(q))
+	if err != nil {
+		return ""
+	}
+	if a = a.Unmap().WithZone(""); a.Is6() {
+		p, _ := a.Prefix(64)
+		return p.String()
+	}
+	return a.String()
+}
+
+func (s *oeffentlich) genau(q *http.Request) string {
 	a, _, _ := net.SplitHostPort(q.RemoteAddr)
 	if s.proxy { // der letzte Eintrag stammt vom eigenen Reverse-Proxy
 		l := strings.Split(strings.Join(q.Header.Values("X-Forwarded-For"), ","), ",")
@@ -332,17 +375,28 @@ func (s *oeffentlich) gast(r http.ResponseWriter, q *http.Request) {
 	}
 	a := s.adresse(q)
 	s.mu.Lock()
-	voll := s.summe >= maxLeitungen || s.leitungen[a] >= maxJeAdresse
+	voll := s.summe >= maxLeitungen || s.leitungen[a] >= maxJeAdresse || s.fremd >= maxFremde || s.fremde[a] >= maxFremdeJe
 	if !voll {
 		s.summe++
 		s.leitungen[a]++
+		s.fremd++
+		s.fremde[a]++
 	}
 	s.mu.Unlock()
 	if voll {
 		sag(r, 503, "Der Server ist voll")
 		return
 	}
+	drin := sync.OnceFunc(func() { // hat sich ausgewiesen oder ist gegangen
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.fremd--
+		if s.fremde[a]--; s.fremde[a] <= 0 {
+			delete(s.fremde, a)
+		}
+	})
 	defer func() {
+		drin()
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.summe--
@@ -356,7 +410,7 @@ func (s *oeffentlich) gast(r http.ResponseWriter, q *http.Request) {
 	}
 	c.SetReadLimit(gruppen.MaxPaket)
 	ctx, halt := context.WithCancel(context.Background())
-	k := &kanal{c: c, ctx: ctx, halt: halt}
+	k := &kanal{c: c, ctx: ctx, halt: halt, drin: drin}
 	defer k.Schliesse()
 	go func() { // hält Verbindungen durch Router offen und merkt, wenn jemand weg ist
 		for {
@@ -380,6 +434,7 @@ type kanal struct {
 	c    *websocket.Conn
 	ctx  context.Context
 	halt context.CancelFunc
+	drin func()
 }
 
 func (k *kanal) Lies() ([]byte, error) { _, b, err := k.c.Read(k.ctx); return b, err }
@@ -389,6 +444,7 @@ func (k *kanal) Schreib(b []byte) error {
 	return k.c.Write(ctx, websocket.MessageText, b)
 }
 func (k *kanal) Schliesse() error { k.halt(); return k.c.CloseNow() }
+func (k *kanal) Drin()            { k.drin() }
 func (k *kanal) Echt() bool       { return true } // dafür sorgt TLS
 
 // ---- Start
@@ -495,7 +551,7 @@ func starteOeffentlich(domain string) {
 		err = srv.ListenAndServe()
 	} else { // ohne Reverse-Proxy: Zertifikat von Let's Encrypt
 		m := &autocert.Manager{Prompt: autocert.AcceptTOS, HostPolicy: autocert.HostWhitelist(domain), Cache: autocert.DirCache(filepath.Join(ordner, "zertifikate"))}
-		go http.ListenAndServe(":80", m.HTTPHandler(nil))
+		go (&http.Server{Addr: ":80", Handler: m.HTTPHandler(nil), ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second}).ListenAndServe()
 		srv.Addr, srv.TLSConfig = ":443", m.TLSConfig()
 		fmt.Println("Blattwerk-Server", Version, "läuft unter https://"+domain)
 		err = srv.ListenAndServeTLS("", "")
