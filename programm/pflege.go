@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -306,7 +307,7 @@ func (p *pflege) plane(r http.ResponseWriter, q *http.Request, l *pflegelauf, s 
 	ok := p.lauf == l && l.stand == ""
 	if ok {
 		l.inhalt, l.fehlt = x, fehlt
-		l.etwas = true // auch ohne neue PDFs: Titel und Codes
+		l.etwas = true // auch ohne neue PDFs: Titel, Codes und Quizze
 		if !l.arbeiter {
 			l.arbeiter = true
 			go p.arbeite(l, s)
@@ -535,6 +536,12 @@ func (p *pflege) uebernimm(x *sammlung.Inhalt, alles bool, s *oeffentlich) error
 		neu.Codes = map[string]json.RawMessage{}
 		maps.Copy(neu.Codes, alt.codes)
 		maps.Copy(neu.Codes, x.Codes)
+		neu.Quizze = slices.Clone(x.Quizze)
+		for _, q := range alt.quizze { // wie bei den Dateien: Weggefallenes erst am Ende
+			if !slices.ContainsFunc(x.Quizze, func(z sammlung.Quiz) bool { return z.ID == q.ID }) {
+				neu.Quizze = append(neu.Quizze, q)
+			}
+		}
 	}
 	if len(neu.Dateien) == 0 { // erste Füllung, noch nichts angekommen
 		return nil

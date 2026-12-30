@@ -109,6 +109,10 @@ func pflegeToken(t *testing.T, h *httptest.Server) (token, nein string) {
 	return m[1], ""
 }
 
+func quizJSON(id, paket string) string {
+	return `{"id":"` + id + `","runde":"einstieg","paket":"` + paket + `"}`
+}
+
 func summe(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 
 func TestPflegeZugang(t *testing.T) {
@@ -274,7 +278,7 @@ func TestPflegeGanz(t *testing.T) {
 		err := a.Los(ctx)
 		return aus.String(), err
 	}
-	neu := legeAn(t, `{"format":1,"stand":"neu","dateien":[`+blattJSON("a.pdf", "%PDF-A")+","+blattJSON("b.pdf", "%PDF-B")+","+blattJSON("c.pdf", "%PDF-B")+`],"codes":{"M7-1.1a":{"alles":"X"}}}`)
+	neu := legeAn(t, `{"format":1,"stand":"neu","dateien":[`+blattJSON("a.pdf", "%PDF-A")+","+blattJSON("b.pdf", "%PDF-B")+","+blattJSON("c.pdf", "%PDF-B")+`],"codes":{"M7-1.1a":{"alles":"X"}},"quizze":[`+quizJSON("q1", "Zw")+`]}`)
 
 	if aus, err := pflege1(neu, "n"); err != nil || gesendet != 0 || s.material.Load() != m {
 		t.Fatal("nein heißt nein: ", err, aus)
@@ -303,7 +307,7 @@ func TestPflegeGanz(t *testing.T) {
 				t.Error(p, string(b))
 			}
 		}
-		if len(m.dateien) != 3 || m.codes["M7-1.1a"] == nil || strings.Contains(string(m.katalog), "alles") {
+		if len(m.dateien) != 3 || m.codes["M7-1.1a"] == nil || strings.Contains(string(m.katalog), "alles") || len(m.quizze) != 1 || m.quizze[0].Paket != "Zw" || strings.Contains(string(m.katalog), "Zw") {
 			t.Error("Katalog", string(m.katalog))
 		}
 	}
@@ -317,6 +321,18 @@ func TestPflegeGanz(t *testing.T) {
 	gesendet = 0
 	if aus, err := pflege1(neu, "j"); err != nil || gesendet != 0 || !strings.Contains(aus, "0 neu, 0 geändert, 0 fallen weg. Zu übertragen: 0 Dateien") {
 		t.Error("noch einmal dasselbe überträgt nichts: ", gesendet, err, aus)
+	}
+
+	// Nur ein Quiz ist anders: Es kommt an, ohne dass ein PDF übertragen wird, und der Browser merkt es an der Kennung
+	vorher := s.material.Load().kennung
+	if aus, err := pflege1(legeAn(t, `{"format":1,"stand":"neu","dateien":[`+blattJSON("a.pdf", "%PDF-A")+`],"quizze":[`+quizJSON("q1", "ZwZw")+","+quizJSON("q2", "Zw")+`]}`), "j"); err != nil || gesendet != 0 {
+		t.Error(gesendet, err, aus)
+	}
+	if m := s.material.Load(); m.kennung == vorher || len(m.quizze) != 2 || m.quizze[0].Paket != "ZwZw" {
+		t.Error("Quiz nicht erneuert", m.quizze)
+	}
+	if aus, err := pflege1(neu, "j"); err != nil || s.material.Load().kennung != vorher || len(s.material.Load().quizze) != 1 {
+		t.Error("zurück zum alten Stand", err, aus)
 	}
 
 	// Neustart: Die jüngere Sammlung gilt, ein Schaden fällt auf

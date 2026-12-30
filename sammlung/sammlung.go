@@ -23,6 +23,7 @@ const (
 	MaxAngabe = 64 << 20  // alle Angaben ohne die PDFs
 	MaxDatei  = 500 << 20 // ein PDF
 	MaxAlles  = 20 << 30  // alle zusammen
+	MaxPaket  = 64 << 10  // ein Quiz, es muss in einen Link passen
 )
 
 type Eintrag struct {
@@ -38,6 +39,22 @@ type Eintrag struct {
 	PDF     string `json:"pdf,omitempty"`
 }
 
+// Quiz ist eine Quizrunde für Drehmoment zu einem Blatt oder, ohne Blatt, zu einer ganzen Einheit. Im Katalog steht statt des Pakets nur
+// dessen Prüfsumme, den Inhalt holt Blattwerk erst beim Öffnen.
+type Quiz struct {
+	ID      string `json:"id"`
+	Fach    string `json:"fach"`
+	Klasse  string `json:"klasse"`
+	Einheit string `json:"einheit"`
+	Blatt   string `json:"blatt"`
+	Runde   string `json:"runde"`
+	Name    string `json:"name"`
+	Titel   string `json:"titel"`
+	Fragen  int    `json:"fragen"`
+	Paket   string `json:"paket,omitempty"` // base64url, der Teil des Links hinter z=
+	Summe   string `json:"summe,omitempty"`
+}
+
 // Inhalt ist die Sammlung ohne die PDFs selbst.
 type Inhalt struct {
 	Format  int                        `json:"format"`
@@ -45,6 +62,7 @@ type Inhalt struct {
 	Arten   json.RawMessage            `json:"arten,omitempty"` // Namen und Reihenfolge, versteht nur Blattwerk
 	Dateien []Eintrag                  `json:"dateien"`
 	Codes   map[string]json.RawMessage `json:"codes,omitempty"`
+	Quizze  []Quiz                     `json:"quizze,omitempty"` // fehlt in älteren Sammlungen
 }
 
 // Stelle sagt, wo in der Datei ein PDF (base64) steht.
@@ -123,6 +141,16 @@ func (x *Inhalt) pruefe() error {
 		}
 		if summen[e.Summe] = e.Groesse; !da {
 			alles += e.Groesse
+		}
+	}
+	quizze := map[string]bool{}
+	for _, q := range x.Quizze {
+		if q.ID == "" || quizze[q.ID] {
+			return fmt.Errorf("Quiz %q: Der Name ist doppelt oder leer", q.ID)
+		}
+		quizze[q.ID] = true
+		if _, err := base64.RawURLEncoding.DecodeString(q.Paket); err != nil || q.Paket == "" || len(q.Paket) > MaxPaket || strings.ContainsAny(q.Paket, "\r\n") {
+			return fmt.Errorf("Quiz %q ist beschädigt", q.ID)
 		}
 	}
 	if alles > MaxAlles {

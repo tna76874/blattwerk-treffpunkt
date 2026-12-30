@@ -26,6 +26,20 @@ func TestLiesAngaben(t *testing.T) {
 	if x, err := LiesAngaben([]byte(`{"format":1,"dateien":[` + d("A/a.pdf", s, "9") + "," + d("A/b.pdf", s, "9") + `]}`)); err != nil || len(x.Dateien) != 2 {
 		t.Error(err)
 	}
+	q := func(id, paket string) string { return `{"id":"` + id + `","paket":"` + paket + `"}` }
+	for n, l := range map[string]string{
+		"":                  q("a", "Zw") + "," + q("b", "Zw"),
+		"doppelt":           q("a", "Zw") + "," + q("a", "Zw"),
+		"ohne Namen":        q("", "Zw"),
+		"ohne Inhalt":       q("a", ""),
+		"zweite Angabe":     q("a", "Zw&start=1"),
+		"Zeilenumbruch":     q("a", `Zw\n`),
+		"zu lang für Links": q("a", strings.Repeat("Zwaa", 20_000)),
+	} {
+		if _, err := LiesAngaben([]byte(`{"format":1,"dateien":[],"quizze":[` + l + `]}`)); (err == nil) != (n == "") {
+			t.Error("Quiz", n, err)
+		}
+	}
 	for n, l := range map[string]string{
 		"Weg hinaus":          d("../a.pdf", s, "9"),
 		"Weg hinaus Windows":  d(`..\\a.pdf`, s, "9"),

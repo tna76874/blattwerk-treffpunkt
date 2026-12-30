@@ -34,7 +34,7 @@ const blattA, blattB = "Deutsch/Klasse 9/Blätter/A 1.pdf", "Deutsch/Klasse 9/B.
 func TestMaterial(t *testing.T) {
 	s, h, d := aufbau(t)
 	m, err := oeffneMaterial(legeAn(t, `{"format":1, "stand":"2026-12-26", "neu":{"a":[1]}, "arten":[{"id":"x","name":"mit \"pdf\": darin"}], "dateien":[`+blattJSON(blattA, "%PDF-A")+",\n"+blattJSON(blattB, "%PDF-B")+
-		`], "codes":{"M7-1.1a":{"alles":"AAAA-AAAA","aufgaben":["CCCC-CCCC"]}}}`), t.TempDir())
+		`], "codes":{"M7-1.1a":{"alles":"AAAA-AAAA","aufgaben":["CCCC-CCCC"]}},"quizze":[{"id":"M/7/LE1/1.1a/einstieg","blatt":"1.1a","runde":"einstieg","name":"Einstieg","fragen":3,"paket":"GEHEIM-_"}]}`), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestMaterial(t *testing.T) {
 		}
 		return x.Token, x.Material
 	}
-	wege := []string{"/material", "/material/datei?pfad=" + url.QueryEscape(blattA), "/material/codes?blatt=M7-1.1a", "/material/stand"}
+	wege := []string{"/material", "/material/datei?pfad=" + url.QueryEscape(blattA), "/material/codes?blatt=M7-1.1a", "/material/stand", "/material/quiz?id=" + url.QueryEscape("M/7/LE1/1.1a/einstieg")}
 	for _, w := range wege { // ohne Anmeldung gibt es nichts
 		if c, _, _ := ruf(w, "", seite, nil); c != 401 {
 			t.Error(w, c)
@@ -99,7 +99,8 @@ func TestMaterial(t *testing.T) {
 	if !darf {
 		t.Fatal("kein Material")
 	}
-	if c, b, _ := ruf("/material", token, seite, nil); c != 200 || !json.Valid(b) || strings.Contains(string(b), `"pdf":`) || !strings.Contains(string(b), blattB) {
+	if c, b, _ := ruf("/material", token, seite, nil); c != 200 || !json.Valid(b) || strings.Contains(string(b), `"pdf":`) || !strings.Contains(string(b), blattB) ||
+		!strings.Contains(string(b), `"runde":"einstieg"`) || strings.Contains(string(b), "GEHEIM") { // Quizze stehen im Katalog, ihr Inhalt nicht
 		t.Error(c, string(b))
 	}
 	if c, b, k := ruf(wege[1], token, seite, nil); c != 200 || string(b) != "%PDF-A" || k.Get("Cache-Control") != "no-store" {
@@ -107,6 +108,12 @@ func TestMaterial(t *testing.T) {
 	}
 	if c, b, _ := ruf(wege[2], token, seite, nil); c != 200 || !strings.Contains(string(b), "CCCC-CCCC") {
 		t.Error("Codes", c, string(b))
+	}
+	if c, b, _ := ruf(wege[4], token, seite, nil); c != 200 || string(bytes.TrimSpace(b)) != `{"paket":"GEHEIM-_"}` {
+		t.Error("Quiz", c, string(b))
+	}
+	if c, _, _ := ruf("/material/quiz?id=x", token, seite, nil); c != 404 {
+		t.Error("unbekanntes Quiz", c)
 	}
 	if c, _, _ := ruf("/material/codes?blatt=M7-9.9a", token, seite, nil); c != 404 {
 		t.Error("Codes zu unbekanntem Blatt", c)

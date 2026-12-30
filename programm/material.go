@@ -31,6 +31,7 @@ type material struct {
 	schluessel []byte // damit verschlüsselt der Browser, was er aufhebt
 	dateien    map[string]sammlung.Eintrag
 	codes      map[string]json.RawMessage // Lösungscodes je Blatt
+	quizze     []sammlung.Quiz            // Quizrunden mit Inhalt
 
 	datei  *os.File // material.json, sonst nil
 	stelle map[string]sammlung.Stelle
@@ -57,12 +58,18 @@ func oeffneMaterial(ort, ordner string) (*material, error) {
 }
 
 func neuesMaterial(x *sammlung.Inhalt, ordner string) (*material, error) {
-	m := &material{dateien: map[string]sammlung.Eintrag{}, codes: x.Codes}
+	m := &material{dateien: map[string]sammlung.Eintrag{}, codes: x.Codes, quizze: x.Quizze}
 	for _, e := range x.Dateien {
 		m.dateien[e.Pfad] = e
 	}
 	ohne := *x
 	ohne.Codes = nil
+	ohne.Quizze = nil
+	for _, q := range x.Quizze { // die Prüfsumme ändert die Kennung, wenn sich nur der Inhalt eines Quiz ändert
+		s := sha256.Sum256([]byte(q.Paket))
+		q.Paket, q.Summe = "", hex.EncodeToString(s[:8])
+		ohne.Quizze = append(ohne.Quizze, q)
+	}
 	var err error
 	if m.katalog, err = json.Marshal(ohne); err != nil {
 		return nil, err
@@ -95,7 +102,7 @@ func materialSchluessel(ort string) ([]byte, error) {
 }
 
 // bediene liefert /material/stand (Kennung des Katalogs und Schlüssel für das, was der Browser aufhebt), /material (Katalog), /material/datei?pfad=… (eine Datei), /material/paket (mehrere als ZIP)
-// und /material/codes?blatt=M7-2.3a (Lösungscodes eines Blatts, damit die Lehrkraft Aufgaben auf der Website öffnen kann).
+// /material/quiz?id=… (Inhalt einer Quizrunde für Drehmoment) und /material/codes?blatt=M7-2.3a (Lösungscodes eines Blatts, damit die Lehrkraft Aufgaben auf der Website öffnen kann).
 func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
 	switch q.URL.Path {
 	case "/material/stand":
@@ -111,6 +118,14 @@ func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
 		}
 		r.Header().Set("Content-Type", "application/json")
 		r.Write(c)
+	case "/material/quiz":
+		id := q.URL.Query().Get("id")
+		i := slices.IndexFunc(m.quizze, func(z sammlung.Quiz) bool { return z.ID == id })
+		if i < 0 {
+			sag(r, 404, "Dieses Quiz gibt es nicht mehr. Lade die Seite neu")
+			return
+		}
+		gib(r, map[string]any{"paket": m.quizze[i].Paket})
 	case "/material/datei":
 		p := q.URL.Query().Get("pfad")
 		e, da := m.dateien[p]

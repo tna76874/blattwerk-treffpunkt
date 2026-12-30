@@ -61,7 +61,7 @@ sehen sie auf der Blattwerk-Seite direkt bei Fach und Lektion, einzeln oder als 
 Den Anmeldeknopf bekommt Blattwerk mit `BLATTWERK_TREFFPUNKT=treff.example.org` (Docker-Image).
 
 1. Im privaten Repo `blattwerk-inhalt` die Sammlung schreiben: `python3 werkzeuge/material/sammeln.py`. Es entsteht `material.json`, eine
-   einzige Datei mit allen PDFs und Lösungscodes. Der Server benutzt sie so, wie sie ist.
+   einzige Datei mit allen PDFs, Lösungscodes und Quizrunden. Der Server benutzt sie so, wie sie ist.
 2. Datei auf den Server legen und in der `docker-compose.yml` die Zeilen zu `TREFF_MATERIAL` und `material.json` einschalten. Der Benutzer im
    Container (Nummer 65532) muss sie lesen dürfen, zum Beispiel mit `chown 65532 material.json` und `chmod 400 material.json`.
 3. `docker compose up -d`. Beim Start liest der Server die Datei einmal durch, das dauert einige Sekunden. Eine neue Fassung
@@ -104,6 +104,10 @@ Sammlung. Begrenzt der Reverse-Proxy die Größe einer Anfrage (nginx: `client_m
 Die Datei bestimmt, was Lehrkräfte auf der Website sehen: Arten, Namen und Reihenfolge stehen darin, neue erscheinen von selbst. Jeder
 Browser lädt ein PDF nur einmal und hebt es verschlüsselt auf. Den Schlüssel dazu gibt es nur nach der Anmeldung, er liegt in
 `/daten/material.schluessel`. Löscht man ihn, laden alle neu.
+
+Zu Blättern und Lerneinheiten kann die Sammlung Quizrunden für [Drehmoment](https://tna76874.github.io/drehmoment/) enthalten (`quizze`). Der
+Katalog nennt nur Runde und Titel, den Inhalt gibt es einzeln über `/material/quiz?id=…`, wie alles hier nur nach der Anmeldung. Ältere Sammlungen
+ohne Quizze gelten weiter. Zum Übertragen braucht es Server und `blattwerk-pflege` ab dieser Fassung, ältere übergehen die Quizze.
 
 Mit den Codes öffnen Lehrkräfte auf der Website Lösungen, ohne etwas einzutippen.
 
