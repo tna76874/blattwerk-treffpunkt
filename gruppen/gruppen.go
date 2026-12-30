@@ -61,6 +61,7 @@ type Server struct {
 	salz    []byte
 	alle    map[string]*gruppe
 	tueren  map[string]*leitung
+	umzuege map[string]*umzug // Tür → zwei Geräte derselben Person, siehe umzug.go
 	nr      int64
 	Jetzt   func() time.Time
 	luanti  *luanti.Vermittler
@@ -79,7 +80,7 @@ func Oeffne(datei, name string) (*Server, error) {
 	for _, g := range a.Gruppen {
 		g.da = map[int64]*leitung{}
 	}
-	return &Server{datei: datei, name: name, salz: a.Salz, alle: a.Gruppen, tueren: map[string]*leitung{}, Jetzt: time.Now}, nil
+	return &Server{datei: datei, name: name, salz: a.Salz, alle: a.Gruppen, tueren: map[string]*leitung{}, umzuege: map[string]*umzug{}, Jetzt: time.Now}, nil
 }
 
 func (s *Server) Name() string { return s.name }
@@ -296,6 +297,9 @@ type leitung struct {
 	klopfende map[int64]*leitung // wer an dieser Tür steht
 	bei       *leitung           // an wessen Tür man selbst steht
 	pakete    int
+
+	umzug *umzug // nur ohne Ausweis
+	menge int    // weitergereichte Bytes beim Umzug
 }
 
 func neueLeitung() *leitung {
@@ -387,6 +391,18 @@ func (s *Server) Bediene(k Kanal) {
 		if !drin && e.T == "stand" { // ohne Ausweis: Gibt es die Gruppe noch? Danach fragen Browser, die nur noch Geheimtext haben.
 			l.sag(meldung{T: "stand", F: s.Stand(e.Gruppe)})
 			continue
+		}
+		if !drin && l.nr == 0 && e.T == "umzug" {
+			if err = s.ziehtUm(l, e); err == nil {
+				frist.Stop()
+				continue
+			}
+			var n Nein
+			if errors.As(err, &n) {
+				time.Sleep(time.Second) // Durchprobieren soll dauern
+				l.sag(meldung{T: "nein", F: string(n)})
+			}
+			return
 		}
 		if !drin && e.T == "klopf" {
 			if err = s.klopfe(l, e); err == nil {
@@ -518,6 +534,7 @@ func (s *Server) weg(l *leitung) {
 	l.schluss()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.umzugWeg(l)
 	s.schliesseTuer(l)
 	if l.bei != nil {
 		delete(l.bei.klopfende, l.nr)
@@ -536,6 +553,9 @@ func (s *Server) Ende() {
 	s.SichereZeiten()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, u := range s.umzuege {
+		u.alt.schluss()
+	}
 	for _, g := range s.alle {
 		s.trenneSpieler(g, func(*spieler) bool { return true })
 		for _, l := range g.da {

@@ -17,6 +17,12 @@ vorderen Ziffern, die Nummer der Tür. Nach 20 falschen Versuchen schließt sie.
 
 Einen Code, mit dem beliebige Leute beitreten, gibt es nicht.
 
+**Umzug auf ein anderes eigenes Gerät.** Das alte Gerät öffnet eine Tür (vier Zeichen), das neue nennt sie. Der Server reicht dann nur
+zwischen diesen beiden Paketen durch, ohne Ausweis und ohne Zugang zu einer Gruppe. Beide beweisen einander das Geheimnis aus dem Code mit
+derselben PAKE wie bei der PIN: vier weitere Zeichen beim Eintippen, 128 Bit im QR-Code. Eine Tür gilt sechs Minuten, lässt immer nur ein Gerät
+herein und höchstens fünf nacheinander, der Browser schließt sie nach drei falschen Codes. Vor dem Senden bestätigt der Mensch eine Zahl, die auf beiden Geräten
+gleich sein muss. Der Server speichert davon nichts. Quelltext: `gruppen/umzug.go`.
+
 ## Was der Server weiß
 
 | gespeichert (`gruppen.json`) | nur im Arbeitsspeicher | nie |
@@ -87,6 +93,7 @@ JSON über WebSocket (`/ws`) oder einen WebRTC-Datenkanal, sonst kein Unterschie
 | `tuer`: Nummer der Tür, `klopf`: jemand mit PIN | `klopf`: ohne Ausweis, höchstens sechs kurze Pakete an eine offene Tür |
 | `stand`: `da`, `weg` oder `unbekannt` | `stand`: ohne Ausweis, gibt es die Gruppe noch? |
 | `luanti`: Antworten und Spielpakete | `luanti`: `liste`, `spielt`, `setze`, `raus` nur mit Unterschrift der Gruppe, dazu `auf`, `p`, `zu`, siehe [Weiterleitung](LUANTI.md) |
+| `umzug`: `tuer`, `da`, `p` (Paket), `weg` | `umzug`: ohne Ausweis, `auf`, `an`, `p`, `raus` |
 | `geloescht`, `nein`, `fehler` | |
 | `marke`: Nummer und Inhalt, als Antwort oder weil jemand sie ersetzt hat | `marke`: lesen, halten oder ersetzen |
 
