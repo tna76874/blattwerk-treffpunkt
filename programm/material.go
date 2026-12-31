@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,11 +21,12 @@ import (
 	"time"
 
 	"github.com/tna76874/blattwerk-treffpunkt/sammlung"
+	"github.com/tna76874/blattwerk-treffpunkt/tresor"
 )
 
 // material ist die Sammlung für Lehrkräfte: was es gibt, wie es heißt, die PDFs und die Lösungscodes. Blattwerk zeigt genau das.
-// Sie kommt entweder aus einer Datei material.json, die man beim Start mitgibt, oder aus der Ablage, in die das Pflegeprogramm
-// schreibt (pflege.go). Sie ist über 1 GB groß, deshalb bleiben die PDFs auf der Platte. Heraus gibt der Server sie nur an Angemeldete.
+// Sie kommt aus dem verschlüsselten Material-Repo (quelle.go), aus einer Datei material.json, die man beim Start mitgibt, oder aus der
+// Ablage, in die das Pflegeprogramm schreibt (pflege.go). Sie ist über 1 GB groß, deshalb bleiben die PDFs auf der Platte. Heraus gibt der Server sie nur an Angemeldete.
 type material struct {
 	katalog    []byte // alle Angaben ohne die PDFs
 	kennung    string // ändert sich mit dem Katalog
@@ -36,6 +38,10 @@ type material struct {
 	datei  *os.File // material.json, sonst nil
 	stelle map[string]sammlung.Stelle
 	ablage string // Ordner mit <Prüfsumme>.pdf
+
+	quelle  *quelle                  // Material-Repo, sonst nil
+	objekte map[string]tresor.Objekt // je Prüfsumme
+	fuer    string                   // für wen der Schlüssel ausgestellt ist
 }
 
 // oeffneMaterial liest material.json. Im Ordner liegt der Schlüssel für das, was Browser aufheben. Er bleibt über Neustarts gleich.
@@ -80,12 +86,17 @@ func neuesMaterial(x *sammlung.Inhalt, ordner string) (*material, error) {
 	return m, err
 }
 
-// pdf öffnet ein PDF der Sammlung.
-func (m *material) pdf(e sammlung.Eintrag) (io.ReadCloser, error) {
-	if m.datei != nil {
-		return io.NopCloser(m.stelle[e.Pfad].PDF(m.datei)), nil
+// pdf öffnet ein PDF der Sammlung und nennt seine Länge.
+func (m *material) pdf(ctx context.Context, e sammlung.Eintrag) (io.ReadCloser, int64, error) {
+	if m.quelle != nil {
+		b, err := m.quelle.pdf(ctx, m, e)
+		return leser(b), int64(len(b)), err
 	}
-	return os.Open(filepath.Join(m.ablage, e.Summe+".pdf"))
+	if m.datei != nil {
+		return io.NopCloser(m.stelle[e.Pfad].PDF(m.datei)), e.Groesse, nil
+	}
+	f, err := os.Open(filepath.Join(m.ablage, e.Summe+".pdf"))
+	return f, e.Groesse, err
 }
 
 func materialSchluessel(ort string) ([]byte, error) {
@@ -106,7 +117,7 @@ func materialSchluessel(ort string) ([]byte, error) {
 func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
 	switch q.URL.Path {
 	case "/material/stand":
-		gib(r, map[string]any{"kennung": m.kennung, "schluessel": m.schluessel})
+		gib(r, map[string]any{"kennung": m.kennung, "schluessel": m.schluessel, "fuer": m.fuer})
 	case "/material":
 		r.Header().Set("Content-Type", "application/json")
 		r.Write(m.katalog)
@@ -133,7 +144,13 @@ func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
 			sag(r, 404, "Diese Datei gibt es hier nicht")
 			return
 		}
-		f, err := m.pdf(e)
+		http.NewResponseController(r).SetWriteDeadline(time.Time{}) // beim ersten Mal kommt die Datei erst aus dem Material-Repo
+		f, n, err := m.pdf(q.Context(), e)
+		if err != nil && m.quelle != nil {
+			fmt.Println("Material:", p, err)
+			sag(r, 502, "Diese Datei lässt sich gerade nicht holen. Versuche es in ein paar Minuten noch einmal")
+			return
+		}
 		if err != nil {
 			sag(r, 404, "Diese Datei gibt es nicht mehr. Lade die Seite neu")
 			return
@@ -142,7 +159,7 @@ func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
 		h := r.Header()
 		h.Set("Content-Type", "application/pdf")
 		h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(path.Base(p)))
-		h.Set("Content-Length", strconv.FormatInt(e.Groesse, 10))
+		h.Set("Content-Length", strconv.FormatInt(n, 10))
 		io.Copy(r, f)
 	case "/material/paket":
 		if !nurJSON(r, q) {
@@ -171,7 +188,7 @@ func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
 			w, err := z.CreateHeader(&zip.FileHeader{Name: p, Method: zip.Store, Modified: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 			if err == nil {
 				var f io.ReadCloser
-				if f, err = m.pdf(m.dateien[p]); err == nil {
+				if f, _, err = m.pdf(q.Context(), m.dateien[p]); err == nil {
 					_, err = io.Copy(w, f)
 					f.Close()
 				}

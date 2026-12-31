@@ -51,6 +51,7 @@ type oeffentlich struct {
 	leitung  []string                 // erlaubte Adressen: name@schule.de, @schule.de oder *
 	aufsicht []string                 // darf im Notfall jede Gruppe löschen
 	material atomic.Pointer[material] // Arbeitsblätter und Lösungen, nil: keine. Die Pflege tauscht sie im Betrieb aus
+	quelle   *quelle                  // Material-Repo, nil: Das Material liegt hier
 	pflege   *pflege                  // Material aktualisieren, nil: ausgeschaltet
 	leser    []string                 // wer das Material bekommt, sonst wie leitung
 	proxy    bool                     // steht hinter einem Reverse-Proxy, die Adresse der Gäste steht in X-Forwarded-For
@@ -183,8 +184,12 @@ func (s *oeffentlich) ServeHTTP(r http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if q.URL.Path == "/material" || strings.HasPrefix(q.URL.Path, "/material/") {
-		m := s.material.Load()
-		if m == nil || !l.material {
+		if !l.material {
+			sag(r, 403, "Für dieses Konto gibt es hier kein Material")
+			return
+		}
+		m := s.sammlung(q)
+		if m == nil {
 			sag(r, 403, "Für dieses Konto gibt es hier kein Material")
 			return
 		}
@@ -192,6 +197,14 @@ func (s *oeffentlich) ServeHTTP(r http.ResponseWriter, q *http.Request) {
 		return
 	}
 	verwalte(s.gruppen, l.person, r, q)
+}
+
+// sammlung ist das Material für diese Anfrage. Aus dem Repo gibt es je Stand der Website das passende, sie nennt ihren Commit.
+func (s *oeffentlich) sammlung(q *http.Request) *material {
+	if s.quelle != nil {
+		return s.quelle.fuer(q.Context(), q.URL.Query().Get("seite"))
+	}
+	return s.material.Load()
 }
 
 // ---- Anmeldung der Lehrkraft. Die Website schickt den Hash eines Geheimnisses mit und kann nur damit den Schein einlösen.
@@ -350,7 +363,7 @@ func (s *oeffentlich) einloesen(r http.ResponseWriter, q *http.Request) {
 	s.mu.Lock()
 	s.tokens[hash(t)] = w
 	s.mu.Unlock()
-	gib(r, map[string]any{"token": t, "wer": w.name, "bis": w.bis.UnixMilli(), "material": w.material && s.material.Load() != nil})
+	gib(r, map[string]any{"token": t, "wer": w.name, "bis": w.bis.UnixMilli(), "material": w.material && s.sammlung(q) != nil})
 }
 
 // loeseEin tauscht einen Schein gegen die Anmeldung. Einer der Website gilt nicht für die Pflege und umgekehrt.
@@ -549,8 +562,8 @@ func starteOeffentlich(domain string) {
 	if slices.Contains(s.aufsicht, "*") {
 		ende("TREFF_AUFSICHT braucht einzelne Adressen, * wäre zu viel")
 	}
-	ort, pfleger := wert("TREFF_MATERIAL"), liste(wert("TREFF_PFLEGE"))
-	if ort != "" || len(pfleger) > 0 {
+	ort, pfleger, zugang := wert("TREFF_MATERIAL"), liste(wert("TREFF_PFLEGE")), wert("TREFF_MATERIAL_SCHLUESSEL")
+	if ort != "" || len(pfleger) > 0 || zugang != "" {
 		if s.leser = liste(wert("TREFF_MATERIAL_FUER")); len(s.leser) == 0 {
 			s.leser = wer
 		}
@@ -560,7 +573,20 @@ func starteOeffentlich(domain string) {
 		if slices.ContainsFunc(pfleger, func(x string) bool { return strings.Index(x, "@") < 1 }) {
 			ende("TREFF_PFLEGE braucht einzelne Adressen wie name@schule.de")
 		}
-		m, err := waehleMaterial(ort, ordner)
+		if zugang != "" {
+			if ort != "" || len(pfleger) > 0 {
+				fmt.Println("TREFF_MATERIAL_SCHLUESSEL gilt, TREFF_MATERIAL und TREFF_PFLEGE bleiben unbenutzt")
+				ort, pfleger = "", nil
+			}
+			if s.quelle, err = neueQuelle(wert("TREFF_MATERIAL_QUELLE"), ordner, zugang); err != nil {
+				ende("TREFF_MATERIAL_SCHLUESSEL:", err)
+			}
+			go s.quelle.laufe(ctx)
+		}
+		var m *material
+		if zugang == "" {
+			m, err = waehleMaterial(ort, ordner)
+		}
 		if err != nil {
 			ende("Die Materialsammlung lässt sich nicht öffnen:", err)
 		}

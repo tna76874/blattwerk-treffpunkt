@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -499,7 +500,7 @@ func (p *pflege) uebernimm(x *sammlung.Inhalt, alles bool, s *oeffentlich) error
 			if p.liegt(e) {
 				continue
 			}
-			f, err := alt.pdf(e)
+			f, _, err := alt.pdf(context.Background(), e)
 			if err == nil {
 				err = p.lege(f, k, e.Groesse)
 				f.Close()

@@ -30,6 +30,8 @@ services:
       # Arbeitsblätter, Sammelbände und Lösungen für angemeldete Lehrkräfte, siehe docs/SERVER.md. Dazu unten die Zeile bei volumes einschalten.
       # TREFF_MATERIAL: /material.json
       TREFF_MATERIAL_FUER: ${TREFF_MATERIAL_FUER:-}
+      # Einfacher: Schlüssel zum verschlüsselten Material-Repo. Der Server holt sich das Material selbst, die Zeile darüber mit material.json bleibt aus.
+      TREFF_MATERIAL_SCHLUESSEL: ${TREFF_MATERIAL_SCHLUESSEL:-}
       # Wer das Material über das Netz aktualisieren darf (einzelne Adressen), mit blattwerk-pflege. Leer: ausgeschaltet.
       TREFF_PFLEGE: ${TREFF_PFLEGE:-}
       # Luanti-Server, auf denen Gruppen spielen dürfen, siehe docs/SERVER.md. Je Zeile: kennung | Name | rechner:port | Zusätze

@@ -41,6 +41,8 @@ in der `.env` lassen sie sich ändern. Traefik muss `X-Forwarded-For` selbst set
 | `TREFF_LAUSCHE` | Anschluss hinter einem Reverse-Proxy, z. B. `:8080`. Fehlt er, holt der Server selbst ein Zertifikat von Let's Encrypt und braucht Port 80 und 443 |
 | `TREFF_ORDNER` | Ordner für `gruppen.json` und das übertragene Material |
 | `TREFF_AUFSICHT` | Wer im Notfall jede Gruppe löschen darf, einzelne Adressen mit Komma getrennt. Der Anmeldedienst muss die Adresse als geprüft melden (`email_verified`) |
+| `TREFF_MATERIAL_SCHLUESSEL` | Schlüssel zum verschlüsselten Material-Repo, beginnt mit `bwm1_`, siehe unten. Damit braucht es weder `TREFF_MATERIAL` noch `TREFF_PFLEGE` |
+| `TREFF_MATERIAL_QUELLE` | Adresse des Material-Repos, nur für ein eigenes. Voreinstellung ist [blattwerk-material](https://github.com/tna76874/blattwerk-material) |
 | `TREFF_MATERIAL` | Pfad zur Materialsammlung `material.json`, siehe unten. Fehlt er, gibt es kein Material |
 | `TREFF_MATERIAL_FUER` | Wer ihn bekommt, Schreibweise wie `TREFF_LEITUNG`. Fehlt die Liste, gilt `TREFF_LEITUNG`. `*` ist hier nicht erlaubt |
 | `TREFF_PFLEGE` | Wer das Material über das Netz aktualisieren darf, einzelne Adressen mit Komma getrennt, siehe unten. Der Anmeldedienst muss sie als geprüft melden (`email_verified`). Fehlt sie, ist das ausgeschaltet |
@@ -59,6 +61,31 @@ ungültig.
 Der Server kann den ganzen Bestand ausgeben: Arbeitsblätter, Lösungen, Lösungscodes, Sammelbände und Arbeitshefte. Angemeldete Lehrkräfte
 sehen sie auf der Blattwerk-Seite direkt bei Fach und Lektion, einzeln oder als ZIP zum Herunterladen. Die Blätter liegen nur hier.
 Den Anmeldeknopf bekommt Blattwerk mit `BLATTWERK_TREFFPUNKT=treff.example.org` (Docker-Image).
+
+### Mit einem Schlüssel aus dem Material-Repo (empfohlen)
+
+Das Material liegt verschlüsselt im öffentlichen Repo [blattwerk-material](https://github.com/tna76874/blattwerk-material). Wer Blattwerk
+herausgibt, stellt für deine Schule einen Schlüssel aus. Den trägst du ein, mehr ist nicht zu tun:
+
+```sh
+TREFF_MATERIAL_SCHLUESSEL=bwm1_…                       # in der .env, danach: docker compose up -d
+```
+
+Im Protokoll steht dann „Material, Stand … ausgestellt für …“.
+
+- **Nur der Server kennt den Schlüssel.** Er holt die Dateien, entschlüsselt sie und schickt sie angemeldeten Lehrkräften. Weder Schlüssel
+  noch Adressen im Repo kommen in einer Antwort vor. Wie immer bestimmt `TREFF_MATERIAL_FUER`, wer etwas bekommt.
+- **Geladen wird bei Bedarf.** Beim Start kommt nur das Verzeichnis. Jede Datei holt der Server, wenn sie zum ersten Mal jemand öffnet, und
+  hebt sie verschlüsselt in `/daten/materialrepo/` auf. Was es in keinem Stand mehr gibt, löscht er.
+- **Passend zur Website.** Die Website nennt den Commit, aus dem sie gebaut ist. Der Server gibt das Material heraus, das dazu gehört. Kennt er
+  den Commit nicht, gilt der neueste Stand. Alle zehn Minuten sieht er nach, ob es einen neuen gibt, ohne Neustart.
+- **In jedem PDF steht, für wen der Schlüssel ausgestellt ist** (Dokumenteigenschaften, Thema und Stichwörter).
+- **Ohne Netz** läuft er mit dem weiter, was er schon hat. Er braucht ausgehend nur `https://raw.githubusercontent.com`.
+- **Gesperrt** ist ein Schlüssel, sobald sein Schein aus dem Repo verschwindet. Dann gibt der Server kein Material mehr heraus.
+
+Den Schlüssel wie ein Passwort behandeln, am besten als Docker Secret mit `TREFF_MATERIAL_SCHLUESSEL_DATEI`.
+
+### Mit einer eigenen Datei
 
 1. Im privaten Repo `blattwerk-inhalt` die Sammlung schreiben: `python3 werkzeuge/material/sammeln.py`. Es entsteht `material.json`, eine
    einzige Datei mit allen PDFs, Lösungscodes und Quizrunden. Der Server benutzt sie so, wie sie ist.
