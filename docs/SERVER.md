@@ -79,7 +79,8 @@ Im Protokoll steht dann „Material, Stand … ausgestellt für …“.
   hebt sie verschlüsselt in `/daten/materialrepo/` auf. Was es in keinem Stand mehr gibt, löscht er.
 - **Passend zur Website.** Die Website nennt den Commit, aus dem sie gebaut ist. Der Server gibt das Material heraus, das dazu gehört. Kennt er
   den Commit nicht, gilt der neueste Stand. Alle zehn Minuten sieht er nach, ob es einen neuen gibt, ohne Neustart.
-- **In jedem PDF steht, für wen der Schlüssel ausgestellt ist** (Dokumenteigenschaften, Thema und Stichwörter).
+- **In jedem PDF steht, für wen der Schlüssel ausgestellt ist**, dazu Name der angemeldeten Lehrkraft, Datum und Uhrzeit des Ladens
+  (Dokumenteigenschaften, Thema und Stichwörter, nicht auf der Seite). Wer ein PDF weitergibt, gibt diese Angaben mit.
 - **Ohne Netz** läuft er mit dem weiter, was er schon hat. Er braucht ausgehend nur `https://raw.githubusercontent.com`.
 - **Gesperrt** ist ein Schlüssel, sobald sein Schein aus dem Repo verschwindet. Dann gibt der Server kein Material mehr heraus.
 
@@ -129,7 +130,8 @@ Sammlung. Begrenzt der Reverse-Proxy die Größe einer Anfrage (nginx: `client_m
 ### Was die Datei bestimmt
 
 Die Datei bestimmt, was Lehrkräfte auf der Website sehen: Arten, Namen und Reihenfolge stehen darin, neue erscheinen von selbst. Jeder
-Browser lädt ein PDF nur einmal und hebt es verschlüsselt auf. Den Schlüssel dazu gibt es nur nach der Anmeldung, er liegt in
+Browser lädt ein PDF nur einmal je Person und hebt es verschlüsselt auf. Auch ohne Material-Repo trägt der Server Name und Zeit in die
+Dokumenteigenschaften ein. Die Zeit ist die, zu der das PDF vom Server kam, nicht die eines späteren Druckens aus dem Browservorrat. Den Schlüssel dazu gibt es nur nach der Anmeldung, er liegt in
 `/daten/material.schluessel`. Löscht man ihn, laden alle neu.
 
 Zu Blättern und Lerneinheiten kann die Sammlung Quizrunden für [Drehmoment](https://tna76874.github.io/drehmoment/) enthalten (`quizze`). Der

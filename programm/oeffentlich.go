@@ -193,7 +193,7 @@ func (s *oeffentlich) ServeHTTP(r http.ResponseWriter, q *http.Request) {
 			sag(r, 403, "Für dieses Konto gibt es hier kein Material")
 			return
 		}
-		m.bediene(r, q)
+		m.bediene(r, q, abruf{l.person.id, l.person.name, s.jetzt()})
 		return
 	}
 	verwalte(s.gruppen, l.person, r, q)

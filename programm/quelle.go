@@ -141,8 +141,8 @@ func (q *quelle) objekt(ctx context.Context, o tresor.Objekt) ([]byte, error) {
 	return klar, nil
 }
 
-// pdf öffnet eine Datei und trägt ein, für wen sie ausgestellt ist.
-func (q *quelle) pdf(ctx context.Context, m *material, e sammlung.Eintrag) ([]byte, error) {
+// pdf öffnet eine Datei und trägt ein, für wen sie ausgestellt ist und wer sie lädt.
+func (q *quelle) pdf(ctx context.Context, m *material, e sammlung.Eintrag, wer abruf) ([]byte, error) {
 	select {
 	case q.platz <- struct{}{}:
 		defer func() { <-q.platz }()
@@ -156,11 +156,7 @@ func (q *quelle) pdf(ctx context.Context, m *material, e sammlung.Eintrag) ([]by
 	if s := sha256.Sum256(b); hex.EncodeToString(s[:]) != e.Summe {
 		return nil, errors.New("die Datei passt nicht zum Verzeichnis")
 	}
-	titel := e.Titel
-	if e.Blatt != "" {
-		titel = e.Blatt + " " + titel
-	}
-	return tresor.Kennzeichne(b, titel, m.fuer, q.zugang.ID())
+	return tresor.Kennzeichne(b, pdfTitel(e), tresor.Ausgabe{Schule: m.fuer, ID: q.zugang.ID(), Lehrkraft: wer.name, Zeit: wer.zeit})
 }
 
 // frische holt Stände und Schein, notfalls die zuletzt aufgehobenen, und öffnet das neueste Verzeichnis.

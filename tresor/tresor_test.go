@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tna76874/blattwerk-treffpunkt/sammlung"
 )
@@ -101,18 +102,27 @@ func TestStaendeUndVerzeichnis(t *testing.T) {
 const altesPDF = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] >>\nendobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \ntrailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n184\n%%EOF"
 
 func TestKennzeichne(t *testing.T) {
-	b, err := Kennzeichne([]byte(altesPDF), "Größe (1)", "Schule „Süd“", "abc123")
+	zeit := time.Date(2027, 7, 1, 22, 30, 5, 0, time.UTC)
+	b, err := Kennzeichne([]byte(altesPDF), "Größe (1)", Ausgabe{"Schule „Süd“", "abc123", "Jörg (Test)  Muster", zeit})
 	if err != nil || !bytes.HasPrefix(b, []byte(altesPDF)) {
 		t.Fatal(err)
 	}
-	liesInfo(t, b, "Größe (1)", "Schule „Süd“")
-	if c, err := Kennzeichne(b, "zwei", "Andere", "x"); err != nil { // auch ein zweites Mal
+	liesInfo(t, b, "Größe (1)", "Ausgestellt für Schule „Süd“. Heruntergeladen von Jörg (Test) Muster am 02.07.2027 um 00:30:05 Uhr")
+	if !bytes.Contains(b, []byte("/HeruntergeladenAm (D:20270702003005+02'00')")) {
+		t.Error("Zeit fehlt")
+	}
+	if c, err := Kennzeichne([]byte(altesPDF), "ohne Schule", Ausgabe{Lehrkraft: "A. Muster", Zeit: zeit}); err != nil || bytes.Contains(c, []byte("/Ausgestellt")) {
 		t.Error(err)
 	} else {
-		liesInfo(t, c, "zwei", "Andere")
+		liesInfo(t, c, "ohne Schule", "Heruntergeladen von A. Muster am")
+	}
+	if c, err := Kennzeichne(b, "zwei", Ausgabe{Schule: "Andere", ID: "x"}); err != nil { // auch ein zweites Mal
+		t.Error(err)
+	} else {
+		liesInfo(t, c, "zwei", "Ausgestellt für Andere")
 	}
 	for _, x := range []string{"", "%PDF-", "%PDF-1.4\nstartxref\n999999\n%%EOF", "%PDF-1.4\nstartxref\n3\n%%EOF"} {
-		if _, err := Kennzeichne([]byte(x), "", "", ""); err == nil {
+		if _, err := Kennzeichne([]byte(x), "", Ausgabe{}); err == nil {
 			t.Error(x)
 		}
 	}
@@ -122,15 +132,15 @@ func TestKennzeichne(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if b, err = Kennzeichne(r, "Titel", "Schule", "id"); err != nil {
+		if b, err = Kennzeichne(r, "Titel", Ausgabe{"Schule", "id", "Lehrkraft", zeit}); err != nil {
 			t.Error(p, err)
 			continue
 		}
-		liesInfo(t, b, "Titel", "Schule")
+		liesInfo(t, b, "Titel", "Ausgestellt für Schule. Heruntergeladen von Lehrkraft am")
 	}
 }
 
-func liesInfo(t *testing.T, b []byte, titel, name string) {
+func liesInfo(t *testing.T, b []byte, titel, satz string) {
 	t.Helper()
 	if _, err := exec.LookPath("pdfinfo"); err != nil {
 		return
@@ -138,7 +148,7 @@ func liesInfo(t *testing.T, b []byte, titel, name string) {
 	p := filepath.Join(t.TempDir(), "a.pdf")
 	os.WriteFile(p, b, 0o600)
 	a, err := exec.Command("pdfinfo", p).CombinedOutput()
-	if s := string(a); err != nil || strings.Contains(s, "Error") || strings.Contains(s, "Warning") || !strings.Contains(s, titel) || !strings.Contains(s, "Ausgestellt für "+name) {
+	if s := string(a); err != nil || strings.Contains(s, "Error") || strings.Contains(s, "Warning") || !strings.Contains(s, titel) || !strings.Contains(s, satz) {
 		t.Error(err, s)
 	}
 }

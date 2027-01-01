@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -86,17 +87,55 @@ func neuesMaterial(x *sammlung.Inhalt, ordner string) (*material, error) {
 	return m, err
 }
 
-// pdf öffnet ein PDF der Sammlung und nennt seine Länge.
-func (m *material) pdf(ctx context.Context, e sammlung.Eintrag) (io.ReadCloser, int64, error) {
+// abruf ist die angemeldete Lehrkraft, die gerade etwas holt. Name und Zeit stehen danach im PDF.
+type abruf struct {
+	id, name string
+	zeit     time.Time
+}
+
+// person trennt im Browser, was verschiedene Personen geladen haben. Aus ihr lässt sich niemand erraten.
+func (m *material) person(a abruf) string {
+	h := hmac.New(sha256.New, m.schluessel)
+	h.Write([]byte("person|" + a.id + "|" + a.name))
+	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
+func pdfTitel(e sammlung.Eintrag) string {
+	if e.Blatt != "" {
+		return e.Blatt + " " + e.Titel
+	}
+	return e.Titel
+}
+
+// roh öffnet ein PDF aus material.json oder der Ablage, wie es dort liegt: ohne Namen und passend zu seiner Prüfsumme.
+func (m *material) roh(e sammlung.Eintrag) (io.ReadCloser, error) {
+	if m.datei != nil {
+		return io.NopCloser(m.stelle[e.Pfad].PDF(m.datei)), nil
+	}
+	return os.Open(filepath.Join(m.ablage, e.Summe+".pdf"))
+}
+
+// pdf öffnet ein PDF der Sammlung, trägt ein, wer es lädt, und nennt seine Länge.
+func (m *material) pdf(ctx context.Context, e sammlung.Eintrag, wer abruf) (io.ReadCloser, int64, error) {
 	if m.quelle != nil {
-		b, err := m.quelle.pdf(ctx, m, e)
+		b, err := m.quelle.pdf(ctx, m, e, wer)
 		return leser(b), int64(len(b)), err
 	}
-	if m.datei != nil {
-		return io.NopCloser(m.stelle[e.Pfad].PDF(m.datei)), e.Groesse, nil
+	f, err := m.roh(e)
+	if err != nil {
+		return nil, 0, err
 	}
-	f, err := os.Open(filepath.Join(m.ablage, e.Summe+".pdf"))
-	return f, e.Groesse, err
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return nil, 0, err
+	}
+	if k, err := tresor.Kennzeichne(b, pdfTitel(e), tresor.Ausgabe{Lehrkraft: wer.name, Zeit: wer.zeit}); err == nil {
+		b = k
+	} else { // eine selbst zusammengestellte Sammlung darf ungewöhnliche PDFs enthalten, die Lehrkraft bekommt sie trotzdem
+		fmt.Println("Material:", e.Pfad, err)
+	}
+	return leser(b), int64(len(b)), nil
 }
 
 func materialSchluessel(ort string) ([]byte, error) {
@@ -114,10 +153,10 @@ func materialSchluessel(ort string) ([]byte, error) {
 
 // bediene liefert /material/stand (Kennung des Katalogs und Schlüssel für das, was der Browser aufhebt), /material (Katalog), /material/datei?pfad=… (eine Datei), /material/paket (mehrere als ZIP)
 // /material/quiz?id=… (Inhalt einer Quizrunde für Drehmoment) und /material/codes?blatt=M7-2.3a (Lösungscodes eines Blatts, damit die Lehrkraft Aufgaben auf der Website öffnen kann).
-func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
+func (m *material) bediene(r http.ResponseWriter, q *http.Request, wer abruf) {
 	switch q.URL.Path {
 	case "/material/stand":
-		gib(r, map[string]any{"kennung": m.kennung, "schluessel": m.schluessel, "fuer": m.fuer})
+		gib(r, map[string]any{"kennung": m.kennung, "schluessel": m.schluessel, "fuer": m.fuer, "person": m.person(wer)})
 	case "/material":
 		r.Header().Set("Content-Type", "application/json")
 		r.Write(m.katalog)
@@ -145,7 +184,7 @@ func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
 			return
 		}
 		http.NewResponseController(r).SetWriteDeadline(time.Time{}) // beim ersten Mal kommt die Datei erst aus dem Material-Repo
-		f, n, err := m.pdf(q.Context(), e)
+		f, n, err := m.pdf(q.Context(), e, wer)
 		if err != nil && m.quelle != nil {
 			fmt.Println("Material:", p, err)
 			sag(r, 502, "Diese Datei lässt sich gerade nicht holen. Versuche es in ein paar Minuten noch einmal")
@@ -188,7 +227,7 @@ func (m *material) bediene(r http.ResponseWriter, q *http.Request) {
 			w, err := z.CreateHeader(&zip.FileHeader{Name: p, Method: zip.Store, Modified: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 			if err == nil {
 				var f io.ReadCloser
-				if f, _, err = m.pdf(q.Context(), m.dateien[p]); err == nil {
+				if f, _, err = m.pdf(q.Context(), m.dateien[p], wer); err == nil {
 					_, err = io.Copy(w, f)
 					f.Close()
 				}

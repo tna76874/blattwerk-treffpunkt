@@ -138,6 +138,18 @@ func TestMaterial(t *testing.T) {
 	if x, _ := io.ReadAll(r); z.File[1].Name != blattA || string(x) != "%PDF-A" {
 		t.Error(z.File[1].Name, string(x))
 	}
+	echt, err := oeffneMaterial(legeAn(t, `{"format":1,"dateien":[`+blattJSON("a.pdf", pdfMit("A"))+`]}`), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.material.Store(echt)
+	c, b, k := ruf("/material/datei?pfad=a.pdf", token, seite, nil) // Name und Zeit stehen drin, das Blatt bleibt unverändert
+	if c != 200 || !strings.HasPrefix(string(b), pdfMit("A")) || !strings.Contains(string(b), "/HeruntergeladenVon <feff") || !strings.Contains(string(b), "/HeruntergeladenAm (D:20") || k.Get("Content-Length") != itoa(len(b)) {
+		t.Error(c, k, string(b))
+	}
+	if x, y := echt.person(abruf{id: "1", name: "A"}), echt.person(abruf{id: "2", name: "A"}); x == y || len(x) != 24 {
+		t.Error("Personen nicht getrennt", x, y)
+	}
 	s.material.Store(nil) // Server ohne Material, Anmeldung noch gültig
 	if c, _, _ := ruf("/material", token, seite, nil); c != 403 {
 		t.Error(c)

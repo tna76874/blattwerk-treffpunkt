@@ -297,7 +297,7 @@ func TestPflegeGanz(t *testing.T) {
 	pruefe := func(m *material) {
 		t.Helper()
 		for p, soll := range map[string]string{"a.pdf": "%PDF-A", "b.pdf": "%PDF-B", "c.pdf": "%PDF-B"} {
-			f, _, err := m.pdf(t.Context(), m.dateien[p])
+			f, err := m.roh(m.dateien[p])
 			if err != nil {
 				t.Fatal(p, err)
 			}
@@ -389,7 +389,7 @@ func TestPflegeNachUndNach(t *testing.T) {
 			}
 			l := []string{}
 			for _, p := range m.reihe() {
-				f, _, err := m.pdf(t.Context(), m.dateien[p])
+				f, err := m.roh(m.dateien[p])
 				if err != nil {
 					t.Fatal(err)
 				}

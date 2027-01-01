@@ -113,7 +113,7 @@ func TestQuelle(t *testing.T) {
 	ruf := func(weg string) (int, string) {
 		a := httptest.NewRecorder()
 		w := httptest.NewRequest("GET", weg, nil)
-		q.fuer(ctx, w.URL.Query().Get("seite")).bediene(a, w)
+		q.fuer(ctx, w.URL.Query().Get("seite")).bediene(a, w, abruf{"1", "A. Muster", time.Now()})
 		b, _ := io.ReadAll(a.Body)
 		if l := a.Header().Get("Content-Length"); l != "" && l != itoa(len(b)) {
 			t.Error("Länge", l, len(b))
@@ -123,7 +123,7 @@ func TestQuelle(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 { // alle wollen dasselbe: geladen wird es einmal
 		wg.Go(func() {
-			if c, b := ruf("/material/datei?pfad=a.pdf"); c != 200 || !strings.HasPrefix(b, pdfMit("A")) || !strings.Contains(b, "/AusgestelltFuer <feff") || !strings.Contains(b, z.ID()) {
+			if c, b := ruf("/material/datei?pfad=a.pdf"); c != 200 || !strings.HasPrefix(b, pdfMit("A")) || !strings.Contains(b, "/AusgestelltFuer <feff") || !strings.Contains(b, "/HeruntergeladenVon <feff") || !strings.Contains(b, z.ID()) {
 				t.Error(c, b)
 			}
 		})
@@ -228,7 +228,7 @@ func TestQuelleRaeumt(t *testing.T) {
 	q, _ := neueQuelle(r.URL, t.TempDir(), z.String())
 	q.frische(ctx)
 	m := q.fuer(ctx, "")
-	if _, err := q.pdf(ctx, m, m.dateien["a.pdf"]); err != nil {
+	if _, err := q.pdf(ctx, m, m.dateien["a.pdf"], abruf{}); err != nil {
 		t.Fatal(err)
 	}
 	l, _ := os.ReadDir(q.ordner)
@@ -294,7 +294,7 @@ func TestQuelleVerraetNichts(t *testing.T) {
 	r.mu.Unlock()
 	for _, w := range []string{"/material", "/material/stand", "/material/datei?pfad=a.pdf", "/material/datei?pfad=b.pdf", "/material/codes?blatt=M7-1.1a", "/material/quiz?id=x", "/material/nichts"} {
 		a := httptest.NewRecorder()
-		m.bediene(a, httptest.NewRequest("GET", w, nil))
+		m.bediene(a, httptest.NewRequest("GET", w, nil), abruf{})
 		var kopf bytes.Buffer
 		a.Header().Write(&kopf)
 		for _, g := range geheimes {
