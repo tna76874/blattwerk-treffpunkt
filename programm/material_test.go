@@ -142,6 +142,7 @@ func TestMaterial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer echt.datei.Close() // Windows löscht keine offenen Dateien
 	s.material.Store(echt)
 	c, b, k := ruf("/material/datei?pfad=a.pdf", token, seite, nil) // Name und Zeit stehen drin, das Blatt bleibt unverändert
 	if c != 200 || !strings.HasPrefix(string(b), pdfMit("A")) || !strings.Contains(string(b), "/HeruntergeladenVon <feff") || !strings.Contains(string(b), "/HeruntergeladenAm (D:20") || k.Get("Content-Length") != itoa(len(b)) {
